@@ -5,6 +5,7 @@
 [![frontend](https://github.com/IPTVGateway/IPTVGateway/actions/workflows/frontend.yml/badge.svg)](https://github.com/IPTVGateway/IPTVGateway/actions/workflows/frontend.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![docs](https://img.shields.io/badge/docs-iptvgateway.github.io-orange.svg)](https://iptvgateway.github.io/IPTVGateway/)
+[![Made with Delphi](https://img.shields.io/badge/made%20with-Delphi-EE1F35?style=for-the-badge&logo=delphi&logoColor=white)](https://www.embarcadero.com/products/delphi)
 
 📖 **Documentation: [iptvgateway.github.io/IPTVGateway](https://iptvgateway.github.io/IPTVGateway/)**:
 installation, a step-by-step guide and the user guide.

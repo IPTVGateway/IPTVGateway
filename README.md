@@ -275,6 +275,12 @@ source is the `docs/` folder:
 - [User guide](docs/USER-GUIDE.md): every screen, connecting a box, Plex, ports.
 - [CLAUDE.md](CLAUDE.md): architecture, domain rules and developer notes.
 
+## Support
+
+Questions, problems or feedback: the
+**[support thread on the Unraid forum](https://forums.unraid.net/topic/201311-support-iptvgateway/)**.
+Found a bug? An [issue](https://github.com/IPTVGateway/IPTVGateway/issues) is welcome too.
+
 ## Disclaimer
 
 **IPTV Gateway is a playlist and EPG management tool. It contains no content,

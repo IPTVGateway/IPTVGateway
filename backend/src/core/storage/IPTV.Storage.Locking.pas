@@ -223,6 +223,10 @@ begin
   Result.OutputPassword := AList.OutputPassword;
   Result.Enabled := AList.Enabled;
   Result.MirrorOfListId := AList.MirrorOfListId;
+  Result.ProxyMode := AList.ProxyMode;
+  Result.ProxyUsername := AList.ProxyUsername;
+  Result.ProxyPassword := AList.ProxyPassword;
+  Result.ViaProxyLogin := AList.ViaProxyLogin;
 end;
 
 function CloneStream(const AStream: TStreamItem): TStreamItem;

@@ -316,6 +316,21 @@ For apps without Xtream support:
 refresh. Some apps need a manual "refresh playlist" or "update EPG", and some cache
 the guide for up to a day.
 
+### C. Away from home (optional)
+
+By default a box plays straight from your provider. If a box away from home can only
+reach your gateway (or the provider blocks that country), the gateway can **relay**
+the streams for one bouquet: Settings → Output lists → **Stream proxy**.
+
+- **Direct, and relayed with a second login**: give the bouquet a proxy username and
+  password. Use the normal login at home and the proxy login on the road; both see the
+  same bouquet.
+- **Always**: every box of this bouquet is relayed.
+
+The relay port (default `7778`) must then be reachable from outside, ideally over a VPN
+or with HTTPS. For watching away from home, Plex or Jellyfin (step 11) is usually the
+better choice: they adapt the stream to your connection.
+
 ---
 
 ## 11. Plex Live TV & DVR (optional)
@@ -377,3 +392,7 @@ the guide for up to a day.
 | No guide for a channel | **EPG → ⟳ Update EPG**; add an **extra EPG source**; set a tvg-id. On the box, "update EPG". |
 | A source fails to refresh | Set the source's **User-Agent** to `VLC/3.0.21 LibVLC/3.0.21`; check the expiry date on the source card. |
 | Something else | **Log** tab → type a word in the filter (`failed`, `timeshift`, a channel name) → **Download** to share it. |
+
+Still stuck, or have feedback? Ask in the
+**[support thread on the Unraid forum](https://forums.unraid.net/topic/201311-support-iptvgateway/)**
+(attach the downloaded log), or open an [issue on GitHub](https://github.com/IPTVGateway/IPTVGateway/issues).

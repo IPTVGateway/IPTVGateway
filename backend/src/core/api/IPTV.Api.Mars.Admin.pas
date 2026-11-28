@@ -1017,6 +1017,9 @@ begin
             lList.OutputPassword := lExisting.OutputPassword;
             lList.Enabled := lExisting.Enabled;
             lList.MirrorOfListId := lExisting.MirrorOfListId;
+            lList.ProxyMode := lExisting.ProxyMode;
+            lList.ProxyUsername := lExisting.ProxyUsername;
+            lList.ProxyPassword := lExisting.ProxyPassword;
             Break;
           end;
       finally
@@ -1027,9 +1030,10 @@ begin
     try
       App.Store.SaveList(lList);
     except
-      on E: EStoreValidation do // mirror rules: readable 400
+      on E: EStoreValidation do // mirror / proxy-login rules: readable 400
         raise EMARSHttpException.Create(E.Message, cHttpBadRequest);
     end;
+    App.SyncListRelay; // proxy mode or enabled flag may have changed
     Result := ListToJson(lList);
   finally
     FreeAndNil(lList);
@@ -1045,6 +1049,7 @@ begin
     on E: EStoreValidation do // still mirrored: name the mirrors
       raise EMARSHttpException.Create(E.Message, cHttpBadRequest);
   end;
+  App.SyncListRelay; // that bouquet may have been the one that needed the relay
 end;
 
 function TAdminResource.GetMirrorCredentials(AId: Integer): TJSONArray;
@@ -1526,6 +1531,7 @@ begin
       end;
     end;
 
+    App.SyncListRelay; // imported bouquets may use their own proxy mode
     Result := TJSONObject.Create;
     Result.AddPair('sources', TJSONNumber.Create(lCounts.Sources));
     Result.AddPair('lists', TJSONNumber.Create(lCounts.Lists));

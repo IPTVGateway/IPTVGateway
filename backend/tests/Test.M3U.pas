@@ -42,6 +42,8 @@ type
     [Test] procedure IdSurvivesCredentialSwapWithEscapedPassword;
     /// <summary>For a login without escapes the multi-spelling id equals the old id.</summary>
     [Test] procedure MultiCredIdEqualsLegacyIdForNormalLogins;
+    /// <summary>Each distinct group-title (per content type) becomes one category; no group = "Ungrouped".</summary>
+    [Test] procedure CreatesOneCategoryPerGroupAndType;
   end;
 
 implementation
@@ -374,6 +376,37 @@ begin
   Assert.AreEqual(M3uStreamId(cQueryUrl, 'bob', 'bobby'),
     M3uStreamId(cQueryUrl, ['bobby', 'bobby', 'bob', 'bob']), 'longer first, as before');
   Assert.AreEqual(M3uStreamId(cPathUrl, '', ''), M3uStreamId(cPathUrl, ['', '', '', '']), 'no creds');
+end;
+
+procedure TM3UTests.CreatesOneCategoryPerGroupAndType;
+var
+  lSnapshot: TSourceSnapshot;
+begin
+  lSnapshot := Parse(
+    '#EXTM3U'#10 +
+    '#EXTINF:-1 group-title="Netherlands",RTV Noord'#10 +
+    'https://a/noord.m3u8'#10 +
+    '#EXTINF:-1 group-title="Netherlands",RTV Oost'#10 +
+    'https://a/oost.m3u8'#10 +
+    '#EXTINF:-1 group-title="Belgium",VRT 1'#10 +
+    'https://a/vrt1.m3u8'#10 +
+    '#EXTINF:-1,No Group TV'#10 +
+    'https://a/nogroup.m3u8'#10 +
+    '#EXTINF:-1 group-title="Movies",Film A'#10 +
+    'http://p/movie/u/p/1.mp4'#10);
+  try
+    Assert.AreEqual<Integer>(5, lSnapshot.Streams.Count);
+    Assert.AreEqual<Integer>(4, lSnapshot.Categories.Count, 'Netherlands, Belgium, Ungrouped, Movies');
+    Assert.AreEqual('Netherlands', lSnapshot.Categories[0].UpstreamId);
+    Assert.AreEqual('Netherlands', lSnapshot.Categories[0].Name);
+    Assert.AreEqual<Integer>(1, lSnapshot.Categories[0].SourceId);
+    Assert.AreEqual('Ungrouped', lSnapshot.Categories[2].Name);
+    Assert.AreEqual('Ungrouped', lSnapshot.Streams[3].CategoryUpstreamId, 'stream links to its group');
+    Assert.AreEqual('', lSnapshot.Streams[3].GroupTitle, 'the upstream group-title stays empty');
+    Assert.IsTrue(lSnapshot.Categories[3].ContentType = ctMovie);
+  finally
+    FreeAndNil(lSnapshot);
+  end;
 end;
 
 initialization

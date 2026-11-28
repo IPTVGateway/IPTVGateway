@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { api, type SettingsBundle } from '../api/client'
-import type { AppConfig, CustomList, MirrorCredential, Source } from '../types'
+import type { AppConfig, CustomList, ListProxyMode, MirrorCredential, Source } from '../types'
 import { isMirror } from '../lib/mirror'
 import { MASKED_SECRET } from '../lib/constants'
 import { MAX_REQUEST_BODY_BYTES, describeError } from '../lib/errors'
@@ -386,6 +386,9 @@ function ServiceSettings() {
             <span className="hint">
               {t('OFF (default): the box gets the raw provider URL — video never flows through us. ON: output URLs point back here and we relay the bytes (handy abroad; costs bandwidth/CPU). Applied live.')}
             </span>
+            <span className="hint">
+              {t('This switch relays EVERY bouquet. To relay one bouquet only, or only for a second login, use “Stream proxy” per bouquet under Output lists. To watch away from home, a media server such as Plex or Jellyfin is usually the better choice: it adapts the stream to your connection.')}
+            </span>
             <label className="inline">
               <input
                 type="checkbox"
@@ -500,6 +503,9 @@ function ListManager({ lists, onChanged }: ListManagerProps) {
         outputPassword: draft.outputPassword?.trim() ?? '',
         enabled: draft.enabled ?? true,
         mirrorOfListId: draft.mirrorOfListId ?? 0,
+        proxyMode: draft.proxyMode ?? 'off',
+        proxyUsername: draft.proxyUsername?.trim() ?? '',
+        proxyPassword: draft.proxyPassword?.trim() ?? '',
       })
     } catch (err) {
       setError(describeError(err, t))
@@ -555,7 +561,17 @@ function ListManager({ lists, onChanged }: ListManagerProps) {
           <ListEditor
             // keyed on the server values too: when the list changes underneath
             // (e.g. a settings import), the editor restarts from the new values
-            key={JSON.stringify([current.id, current.name, current.outputUsername, current.outputPassword, current.enabled, current.mirrorOfListId ?? 0])}
+            key={JSON.stringify([
+              current.id,
+              current.name,
+              current.outputUsername,
+              current.outputPassword,
+              current.enabled,
+              current.mirrorOfListId ?? 0,
+              current.proxyMode ?? 'off',
+              current.proxyUsername ?? '',
+              current.proxyPassword ?? '',
+            ])}
             list={current}
             lists={lists}
             onSave={saveExisting}
@@ -646,6 +662,9 @@ function ListEditor({ list, lists, onSave, onDelete, onCreate, onCreated }: List
   const [password, setPassword] = useState(list?.outputPassword ?? '')
   const [enabled, setEnabled] = useState(list?.enabled ?? true)
   const [mirrorOf, setMirrorOf] = useState(list?.mirrorOfListId ?? 0)
+  const [proxyMode, setProxyMode] = useState<ListProxyMode>(list?.proxyMode ?? 'off')
+  const [proxyUser, setProxyUser] = useState(list?.proxyUsername ?? '')
+  const [proxyPass, setProxyPass] = useState(list?.proxyPassword ?? '')
   const [sources, setSources] = useState<Source[] | null>(null)
   const [sourcesError, setSourcesError] = useState<string | null>(null)
   const [creds, setCreds] = useState<CredForm>({})
@@ -733,6 +752,9 @@ function ListEditor({ list, lists, onSave, onDelete, onCreate, onCreated }: List
     password !== list.outputPassword ||
     enabled !== list.enabled ||
     mirrorOf !== (list.mirrorOfListId ?? 0) ||
+    proxyMode !== (list.proxyMode ?? 'off') ||
+    proxyUser !== (list.proxyUsername ?? '') ||
+    proxyPass !== (list.proxyPassword ?? '') ||
     (mirroring && credsDirty)
 
   async function submit(e: FormEvent) {
@@ -754,6 +776,9 @@ function ListEditor({ list, lists, onSave, onDelete, onCreate, onCreated }: List
             outputPassword: password.trim(),
             enabled,
             mirrorOfListId: mirrorOf,
+            proxyMode,
+            proxyUsername: proxyUser.trim(),
+            proxyPassword: proxyPass.trim(),
           },
           credentials,
         )
@@ -768,7 +793,16 @@ function ListEditor({ list, lists, onSave, onDelete, onCreate, onCreated }: List
     setBusy(true)
     try {
       await onCreate?.(
-        { name, outputUsername: username, outputPassword: password, enabled, mirrorOfListId: mirrorOf },
+        {
+          name,
+          outputUsername: username,
+          outputPassword: password,
+          enabled,
+          mirrorOfListId: mirrorOf,
+          proxyMode,
+          proxyUsername: proxyUser,
+          proxyPassword: proxyPass,
+        },
         credentials,
       )
       setName('')
@@ -776,6 +810,9 @@ function ListEditor({ list, lists, onSave, onDelete, onCreate, onCreated }: List
       setPassword('')
       setEnabled(true)
       setMirrorOf(0)
+      setProxyMode('off')
+      setProxyUser('')
+      setProxyPass('')
       setCreds({})
       setCredsDirty(false)
       setSourcesError(null)
@@ -811,6 +848,38 @@ function ListEditor({ list, lists, onSave, onDelete, onCreate, onCreated }: List
           {t('Enabled')}
         </label>
       </div>
+
+      <label className="inline list-proxy-mode">
+        {t('Stream proxy')}
+        <select
+          aria-label={t('Stream proxy for this bouquet')}
+          value={proxyMode}
+          onChange={(e) => setProxyMode(e.target.value as ListProxyMode)}
+        >
+          <option value="off">{t('Off — direct from the provider (default)')}</option>
+          <option value="always">{t('Always — through the stream relay')}</option>
+          <option value="login">{t('Direct, and relayed with a second login')}</option>
+        </select>
+      </label>
+      {proxyMode === 'login' && (
+        <div className="list-edit-grid">
+          <label>
+            {t('Proxy username')}
+            <input value={proxyUser} onChange={(e) => setProxyUser(e.target.value)} required />
+          </label>
+          <label>
+            {t('Proxy password')}
+            <input value={proxyPass} onChange={(e) => setProxyPass(e.target.value)} required />
+          </label>
+        </div>
+      )}
+      <span className="hint">
+        {proxyMode === 'login'
+          ? t('Boxes using the login above get the provider’s own URLs; boxes using this second login get relayed URLs (handy away from home). Same channels, numbers and guide.')
+          : t('Relayed streams go through this server (the stream-proxy port), so a box only needs to reach it.')}{' '}
+        {proxyMode !== 'off' &&
+          t('To watch away from home, a media server such as Plex or Jellyfin is usually the better choice: it adapts the stream to your connection.')}
+      </span>
 
       <label className="inline list-mirror-of">
         {t('Mirror of')}

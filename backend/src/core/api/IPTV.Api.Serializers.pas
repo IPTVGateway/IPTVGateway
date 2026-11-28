@@ -350,9 +350,15 @@ begin
   Result.AddPair('outputPassword', AList.OutputPassword);
   Result.AddPair('enabled', TJSONBool.Create(AList.Enabled));
   Result.AddPair('mirrorOfListId', TJSONNumber.Create(AList.MirrorOfListId));
+  // stream relay per bouquet; the proxy login is a box login like the one above
+  Result.AddPair('proxyMode', ListProxyModeToString(AList.ProxyMode));
+  Result.AddPair('proxyUsername', AList.ProxyUsername);
+  Result.AddPair('proxyPassword', AList.ProxyPassword);
 end;
 
 procedure ListFromJson(const AJson: TJSONObject; const AList: TCustomList);
+var
+  lMode: TListProxyMode;
 begin
   AList.Id := AJson.GetValue<Integer>('id', AList.Id);
   AList.Name := AJson.GetValue<string>('name', AList.Name);
@@ -360,6 +366,11 @@ begin
   AList.OutputPassword := AJson.GetValue<string>('outputPassword', AList.OutputPassword);
   AList.Enabled := AJson.GetValue<Boolean>('enabled', AList.Enabled);
   AList.MirrorOfListId := AJson.GetValue<Integer>('mirrorOfListId', AList.MirrorOfListId);
+  // an unknown proxyMode keeps the current one
+  if TryListProxyModeFromString(AJson.GetValue<string>('proxyMode', ''), lMode) then
+    AList.ProxyMode := lMode;
+  AList.ProxyUsername := AJson.GetValue<string>('proxyUsername', AList.ProxyUsername);
+  AList.ProxyPassword := AJson.GetValue<string>('proxyPassword', AList.ProxyPassword);
 end;
 
 function ListsToJson(const AList: TObjectList<TCustomList>): TJSONArray;

@@ -112,8 +112,9 @@ uses
   System.Generics.Collections,
   // Indy
   IdHTTP,
-  IdSSLOpenSSL,
-  IdURI;
+  IdURI,
+  // own
+  IPTV.Source.Tls;
 
 const
   // HTTP client: look like VLC on the wire
@@ -1106,8 +1107,6 @@ begin
 end;
 
 function NewProbeHttp(ARedir: TRedirectCounter): TIdHTTP;
-var
-  lSsl: TIdSSLIOHandlerSocketOpenSSL;
 begin
   Result := TIdHTTP.Create(nil);
   // look like VLC on the wire, not just in the User-Agent: some panels reject
@@ -1130,9 +1129,13 @@ begin
   if ARedir <> nil then
     Result.OnRedirect := ARedir.OnRedirect;
   // TLS handler always attached: plain-http portals often redirect to https nodes
-  lSsl := TIdSSLIOHandlerSocketOpenSSL.Create(Result);
-  lSsl.SSLOptions.SSLVersions := [sslvTLSv1_2];
-  Result.IOHandler := lSsl;
+  // (TaurusTLS on OpenSSL 3 - see IPTV.Source.Tls; raises when OpenSSL can't load)
+  try
+    Result.IOHandler := NewTlsClientIOHandler(Result);
+  except
+    FreeAndNil(Result);
+    raise;
+  end;
 end;
 
 /// GET AUrl into ASink. Returns the HTTP status (0 = no response); AError holds
@@ -1146,7 +1149,17 @@ begin
   AFinalUrl := AUrl;
   AContentType := '';
   ARedir.LastUrl := AUrl;
-  lHttp := NewProbeHttp(ARedir);
+  AServer := '';
+  try
+    lHttp := NewProbeHttp(ARedir);
+  except
+    on E: Exception do
+    begin
+      // no TLS (OpenSSL missing): a transport failure like any other, no response
+      AError := E.Message;
+      Exit(0);
+    end;
+  end;
   try
     try
       lHttp.Get(AUrl, ASink);

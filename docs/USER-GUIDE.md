@@ -274,7 +274,9 @@ Any string you leave out falls back to English, so a partial file is fine.
 - **Stream proxy** — OFF (default): the box gets the raw provider URL, video
   never flows through the gateway. ON: output URLs point back here and the
   service relays the bytes (handy abroad, or when the box can only reach the
-  gateway). Costs bandwidth/CPU. Runs on its own port (default 7778).
+  gateway). Costs bandwidth/CPU. Runs on its own port (default 7778). This switch
+  relays **every** bouquet; to relay one bouquet, or only for a second login, use
+  *Stream proxy* per bouquet under **Output lists**.
   - **Fail over to another source when a channel is down** — only while
     relaying: if a provider can't be reached, the same channel (matched by tvg-id,
     else exact name) is tried from another source.
@@ -291,6 +293,19 @@ What an IPTV box authenticates as. Pick a list from the dropdown to edit it, or
 - a **name** and an **on/off** switch;
 - an optional **username/password** for the box. A list with an **empty username
   becomes the default** the box resolves to when it sends no/unknown login.
+- **Stream proxy** — how this bouquet's streams reach the box:
+  - **Off** (default) — the provider's own URL; video never flows through the gateway.
+  - **Always** — every box gets relay URLs (the stream-proxy port).
+  - **Direct, and relayed with a second login** — set a **proxy username/password**.
+    Boxes with the normal login get the provider's URLs (e.g. at home), boxes with
+    the proxy login get relay URLs (e.g. away from home). It is the same bouquet:
+    same channels, numbers and guide. The proxy login must differ from every other
+    login.
+
+  The global **Stream proxy** switch (Settings / header) still relays *every* bouquet.
+  To watch away from home, a media server such as Plex or Jellyfin is usually the
+  better choice: it adapts the stream to your connection, the relay only passes the
+  bytes on.
 - **Mirror of** — optional. A mirror always shows the channels of the chosen
   bouquet (read-only) and plays them with **its own provider account**: per source
   you can set another server URL, username and password. Handy when someone else
@@ -421,3 +436,9 @@ Or use the **M3U + EPG** URLs directly:
 - A provider's first alphabetical channels are often `### … ###` placeholders
   that don't stream — test with a real channel.
 - The Docker image is **amd64 only** (matches Unraid).
+
+## Support
+
+Questions, problems or feedback: the
+**[support thread on the Unraid forum](https://forums.unraid.net/topic/201311-support-iptvgateway/)**.
+Bugs can also go to [GitHub issues](https://github.com/IPTVGateway/IPTVGateway/issues).

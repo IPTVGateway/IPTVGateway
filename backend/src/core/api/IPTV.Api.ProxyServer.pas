@@ -71,8 +71,6 @@ uses
   IdStackConsts,
   IdIOHandler,
   IdSchedulerOfThreadPool,
-  IdSSLOpenSSL,
-  IdSSLOpenSSLHeaders,
 {$IFDEF POSIX}
   Posix.SysTime,
 {$ENDIF}
@@ -88,6 +86,7 @@ uses
   IPTV.Api.Security,
   IPTV.Api.Serializers,
   IPTV.Api.RelayRules,
+  IPTV.Source.Tls,
   IPTV.Model.Types;
 
 const
@@ -575,7 +574,6 @@ var
   lFwd: TForwardStream;
   lIO: TIdIOHandler;
   lSession: TRelaySession;
-  lSsl: TIdSSLIOHandlerSocketOpenSSL;
   lStore: IStore;
   lCandidates: TArray<string>;
   lIdx: Integer;
@@ -804,11 +802,9 @@ begin
       // Attach a TLS IOHandler unconditionally (Indy keeps it in PassThrough for
       // plain-http legs and only negotiates TLS for https) — a plain-http upstream
       // very commonly 302-redirects to an https streaming node, which would fail
-      // with no IOHandler assigned. If OpenSSL libs are missing this raises and we
-      // just log the closed relay.
-      lSsl := TIdSSLIOHandlerSocketOpenSSL.Create(lUp);
-      lSsl.SSLOptions.SSLVersions := [sslvTLSv1_2];
-      lUp.IOHandler := lSsl;
+      // with no IOHandler assigned. TaurusTLS (OpenSSL 3, see IPTV.Source.Tls) - set
+      // inside the try below: when OpenSSL can't be loaded it raises, and the box gets
+      // a 502 plus a log line like any other upstream failure.
       // pass the box's Range / If-Range through so VOD seeking works (A6)
       if ARequestInfo.RawHeaders.Values[cHeaderRange] <> '' then
         lUp.Request.CustomHeaders.AddValue(cHeaderRange, ARequestInfo.RawHeaders.Values[cHeaderRange]);
@@ -819,6 +815,7 @@ begin
           [lLogId, ProviderName(lStore, lSrcId), MaskCreds(lCandidates[lIdx]),
            IfThen(lIdx > 0, ' (failover)', '')]));
       try
+        lUp.IOHandler := NewTlsClientIOHandler(lUp);
         // never fetch a loopback address (our own services), not even as the first URL
         if not IsRelayUpstreamAllowed(lCandidates[lIdx], ResolveHostIp) then
           raise ERelayRedirectRefused.Create('upstream URL refused (loopback address or not http/https)');

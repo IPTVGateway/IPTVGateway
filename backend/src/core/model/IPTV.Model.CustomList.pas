@@ -32,6 +32,14 @@ uses
   IPTV.Model.Types;
 
 type
+  /// How a bouquet's streams reach the box (the global proxyStreams switch still
+  /// relays every bouquet):
+  ///   lpmOff    - the raw provider URL / a 302 to it (default; video never via us);
+  ///   lpmAlways - always through the stream relay;
+  ///   lpmLogin  - direct with the normal login, relayed with a second login
+  ///               (ProxyUsername / ProxyPassword) - one bouquet, two ways in.
+  TListProxyMode = (lpmOff, lpmAlways, lpmLogin);
+
   /// An operator-curated output list, published as its own Xtream portal.
   TCustomList = class
   private
@@ -41,6 +49,10 @@ type
     FOutputPassword: string;
     FEnabled: Boolean;
     FMirrorOfListId: Integer;
+    FProxyMode: TListProxyMode;
+    FProxyUsername: string;
+    FProxyPassword: string;
+    FViaProxyLogin: Boolean;
   public
     /// Creates an enabled list.
     constructor Create;
@@ -53,6 +65,17 @@ type
     /// always shows, read-only, played with its own provider credentials
     /// (TMirrorCredential). 0 = a normal list with its own groups and items.
     property MirrorOfListId: Integer read FMirrorOfListId write FMirrorOfListId;
+    property ProxyMode: TListProxyMode read FProxyMode write FProxyMode;
+    /// The second box login of lpmLogin (relayed); unused in the other modes.
+    property ProxyUsername: string read FProxyUsername write FProxyUsername;
+    property ProxyPassword: string read FProxyPassword write FProxyPassword;
+    /// Not stored: set by IStore.FindListByCredentials when the box logged in with
+    /// the proxy login. OutputUsername/OutputPassword then hold THAT login, so every
+    /// URL handed to this box carries it and stays relayed.
+    property ViaProxyLogin: Boolean read FViaProxyLogin write FViaProxyLogin;
+    /// Does this box's output go through the stream relay (bouquet setting only;
+    /// callers OR it with the global proxyStreams switch)?
+    function RelaysOutput: Boolean;
   end;
 
   /// A mirror bouquet's own provider account for one source: used only for
@@ -176,7 +199,40 @@ type
   /// Owning list of resolved output channels.
   TOutputChannelList = class(TObjectList<TOutputChannel>);
 
+const
+  /// JSON / settings-file names of TListProxyMode.
+  cListProxyModeNames: array[TListProxyMode] of string = ('off', 'always', 'login');
+
+/// <summary>The JSON name of AMode ('off' / 'always' / 'login').</summary>
+function ListProxyModeToString(AMode: TListProxyMode): string;
+/// <summary>A TListProxyMode from its JSON name (case-insensitive, trimmed); False for
+/// anything else.</summary>
+function TryListProxyModeFromString(const AValue: string; out AMode: TListProxyMode): Boolean;
+
 implementation
+
+uses
+  // RTL
+  System.SysUtils;
+
+function ListProxyModeToString(AMode: TListProxyMode): string;
+begin
+  Result := cListProxyModeNames[AMode];
+end;
+
+function TryListProxyModeFromString(const AValue: string; out AMode: TListProxyMode): Boolean;
+var
+  lMode: TListProxyMode;
+begin
+  for lMode := Low(TListProxyMode) to High(TListProxyMode) do
+    if SameText(AValue.Trim, cListProxyModeNames[lMode]) then
+    begin
+      AMode := lMode;
+      Exit(True);
+    end;
+  AMode := lpmOff;
+  Result := False;
+end;
 
 function TOutputChannel.EpgReadIds: TArray<string>;
 begin
@@ -196,6 +252,11 @@ constructor TCustomList.Create;
 begin
   inherited;
   FEnabled := True;
+end;
+
+function TCustomList.RelaysOutput: Boolean;
+begin
+  Result := (FProxyMode = lpmAlways) or ((FProxyMode = lpmLogin) and FViaProxyLogin);
 end;
 
 end.

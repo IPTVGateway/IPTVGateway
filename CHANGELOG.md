@@ -5,6 +5,30 @@ All notable changes to IPTV Gateway. Released versions are also on the
 
 ## [Unreleased]
 
+## [1.2.44] - 2026-11-28
+
+Stream proxy per bouquet, https in the quality probe and the relay, and M3U sources in the catalog.
+
+### Added
+- **Stream proxy per bouquet** (Settings → Output lists → *Stream proxy*): **Off**
+  (default, the provider's own URLs), **Always** (relayed), or **Direct, and relayed with
+  a second login**: the same bouquet answers its normal login with the provider's URLs and
+  a separate proxy username/password with relay URLs, e.g. at home and away from home.
+  The relay starts by itself when a bouquet needs it. The global proxy switch still
+  relays every bouquet. The proxy hints now suggest Plex or Jellyfin for watching away
+  from home.
+
+### Fixed
+- **Quality probe and stream relay failed on https sources** with "Could not load SSL
+  library" (GitHub #2): Delphi's bundled Indy only loads OpenSSL 1.0.x, the Docker image
+  ships OpenSSL 3. Both now use TaurusTLS (OpenSSL 3, TLS 1.2/1.3; new git submodule in
+  `backend/3thParty`). Ingest and EPG were not affected. On Windows the hosts need
+  `libssl-3.dll` / `libcrypto-3.dll` next to the exe for https probes and relays.
+- **M3U sources showed no channels in the catalog** ("No groups match"): the M3U reader
+  never created the groups. Each `group-title` (per content type) is now a group;
+  channels without one go into **Ungrouped**. Existing M3U sources get their groups on
+  the next refresh.
+
 ## [1.2.43] - 2026-11-21
 
 Save a bouquet as one file, plus a documentation website.

@@ -2,3 +2,7 @@
 	path = backend/3thParty/MARS
 	url = https://github.com/andrea-magni/MARS.git
 	shallow = true
+[submodule "backend/3thParty/TaurusTLS"]
+	path = backend/3thParty/TaurusTLS
+	url = https://github.com/JPeterMugaas/TaurusTLS.git
+	shallow = true

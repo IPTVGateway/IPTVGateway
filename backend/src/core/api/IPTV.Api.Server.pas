@@ -47,9 +47,11 @@ type
     // (SyncPlex -> SyncProxyServer). Lock order: TAppContext's config lock first.
     FSyncLock: TObject;
     FStopping: Boolean; // Stop began: a late settings save must not start a relay/SSDP again
+    FListsWantRelay: Boolean; // some enabled bouquet has its own stream-proxy mode
     /// The configured HTTP(S) port.
     function GetPort: Integer;
-    // the relay is needed by the global stream proxy OR by a Plex surface set to relay
+    // the relay is needed by the global stream proxy, a Plex surface set to relay, or a
+    // bouquet with its own proxy mode
     function NeedsProxyServer: Boolean;
     procedure SyncProxyServer; // start/stop/rebind the relay to match what's enabled
     procedure SyncSsdp; // start/stop/re-advertise SSDP to match FConfig (HDHR flag, location)
@@ -84,6 +86,10 @@ type
     /// Apply Plex settings live (re-reads the toggles; starts/stops SSDP and the relay a
     /// Plex surface needs). On failure our copy of the config is restored and a 400 raised.
     procedure SyncPlex(const AConfig: TAppConfig);
+    /// Some enabled bouquet relays its streams (proxy mode always / separate login):
+    /// start the relay for it, or stop it when nothing needs it any more. A relay that
+    /// can't bind is logged, not raised (the bouquet is saved already).
+    procedure SetListsWantRelay(AValue: Boolean);
     /// The configured HTTP(S) port.
     property Port: Integer read GetPort;
     /// True between Start and Stop.
@@ -948,7 +954,26 @@ begin
   // the relay must run when the global stream proxy is on, OR when a Plex tuner
   // surface is set to relay (its lineup/playlist URLs point at the relay port) —
   // otherwise those URLs are dead and Plex gets no picture.
-  Result := FConfig.ProxyStreams or FConfig.PlexM3uProxy or FConfig.PlexHdhrProxy;
+  Result := FConfig.ProxyStreams or FConfig.PlexM3uProxy or FConfig.PlexHdhrProxy or FListsWantRelay;
+end;
+
+procedure TApiServer.SetListsWantRelay(AValue: Boolean);
+begin
+  TMonitor.Enter(FSyncLock);
+  try
+    if FListsWantRelay = AValue then
+      Exit;
+    FListsWantRelay := AValue;
+    try
+      SyncProxyServer;
+    except
+      on E: Exception do
+        if Assigned(FLog) then
+          FLog('Stream proxy for a bouquet: ' + E.Message);
+    end;
+  finally
+    TMonitor.Exit(FSyncLock);
+  end;
 end;
 
 procedure TApiServer.SyncProxyServer;

@@ -438,3 +438,26 @@ describe('SettingsView — export / import', () => {
     expect(await screen.findByLabelText(/Relay streams through this server/)).toBeChecked()
   })
 })
+
+describe('SettingsView — stream proxy per bouquet', () => {
+  beforeEach(() => {
+    vi.mocked(api.saveList).mockResolvedValue({} as CustomList)
+  })
+
+  it('saves the proxy mode and the second login with the bouquet', async () => {
+    render(<SettingsView lists={LISTS} onListsChanged={() => {}} />)
+    const mode = await screen.findByLabelText('Stream proxy for this bouquet')
+    expect((mode as HTMLSelectElement).value).toBe('off')
+    expect(screen.queryByLabelText('Proxy username')).toBeNull()
+    await userEvent.selectOptions(mode, 'login')
+    await userEvent.type(screen.getByLabelText('Proxy username'), 'away')
+    await userEvent.type(screen.getByLabelText('Proxy password'), 'pw2')
+    expect(screen.getByText(/boxes using this second login get relayed URLs/)).toHaveTextContent(/Plex or Jellyfin/)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(api.saveList).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 1, proxyMode: 'login', proxyUsername: 'away', proxyPassword: 'pw2' }),
+      ),
+    )
+  })
+})

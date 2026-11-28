@@ -222,9 +222,9 @@ quoted `;`-list (separate `-U..\x` args get misparsed by PowerShell):
 ```powershell
 $BDS="<RAD Studio 13 dir>"; $LIB="$BDS\lib\Win32\release"
 $DCU="<a DCU folder>"; $EXE="..\..\.Output\Win32\Debug"
-$U="..\src\core\model;..\src\core\sources;..\src\core\storage;..\src\core\app;..\src\core\api;..\src\core\ingest;..\src\core\scheduler"
-& "$BDS\bin\dcc32.exe" -B "-U$LIB;$U" "-NSSystem;Winapi;Data;Xml;Web;Soap;FireDAC" "-NU$DCU" "-N0$DCU" "-E$EXE" IPTVPlayTests.dpr
-& "$EXE\IPTVPlayTests.exe"   # exits non-zero on failure (292 tests as of the bouquet zip)
+$U="..\3thParty\TaurusTLS\Source;..\src\core\model;..\src\core\sources;..\src\core\storage;..\src\core\app;..\src\core\api;..\src\core\ingest;..\src\core\scheduler"
+& "$BDS\bin\dcc32.exe" -B "-U$LIB;$U" "-I..\3thParty\TaurusTLS\Source" "-NSSystem;Winapi;Data;Xml;Web;Soap;FireDAC" "-NU$DCU" "-N0$DCU" "-E$EXE" IPTVPlayTests.dpr
+& "$EXE\IPTVPlayTests.exe"   # exits non-zero on failure (296 tests as of the TaurusTLS fix)
 ```
 Compile-check the service host (incl. MARS/admin API) without running it:
 `cmd /c "call "<BDS>\bin\rsvars.bat" && msbuild backend\src\host_service\IPTVPlayService.dproj /t:Build /p:Config=Release /p:Platform=Win32"`.
@@ -236,7 +236,7 @@ small scratch console program that uses `TSQLiteStore` on a COPY of it.
 ```powershell
 npm install
 npm run dev        # http://localhost:5173, proxies /api -> :7777
-npx vitest run     # 199 tests as of the bouquet zip
+npx vitest run     # 200 tests as of the per-bouquet proxy
 npm run build      # tsc -b && vite build
 ```
 
@@ -308,6 +308,15 @@ toggle in `TAppConfig` (with `proxyPort`, default 7778):
   two ports total in proxy mode. Bandwidth + CPU cost per active stream is
   inherent. Requires the host reachable from abroad (port-forward/VPN), ideally
   over HTTPS. Verified: clean `video/mp2t` relay (~9 Mbps live TS) through the proxy port.
+- **Per bouquet** (after 1.2.43): `lists.proxy_mode` (`TListProxyMode`: off / always /
+  login) + `proxy_username`/`proxy_password`. Mode `login` = a second box login for the
+  SAME bouquet: `FindListByCredentials` matches it after the normal login and returns the
+  list with `ViaProxyLogin` set and `OutputUsername/Password` replaced by that login, so
+  every URL handed to that box carries it and stays relayed. The Xtream endpoints decide
+  with `RelayFor(list)` = global `proxyStreams` OR `TCustomList.RelaysOutput`. A proxy
+  login must differ from all other logins (`ValidateProxyLogin`, both ways).
+  `TAppContext.SyncListRelay` (start + after list save/delete/import) keeps the relay
+  running while an enabled bouquet has a proxy mode (`TApiServer.SetListsWantRelay`).
 
 ## Series, VOD info and disabled sources (1.2.36)
 
@@ -438,6 +447,22 @@ unique, else fall back to the running position 1,2,3 (Plex rejects duplicates).
   submodule pointer on its own.
 - MARS 2.x: invalid/empty typed params give 400 -> box-facing params are `string`
   (e.g. player_api `limit`); string results need `[Produces]` (all ours have it).
+
+## TLS for Indy: TaurusTLS (after 1.2.43, GitHub #2)
+
+Delphi 13's bundled Indy loads only OpenSSL 1.0.x; the Docker image (Debian) has OpenSSL 3,
+so every https probe/relay failed with "Could not load SSL library". All Indy HTTP clients
+that may hit https now get their IOHandler from `IPTV.Source.Tls.NewTlsClientIOHandler`
+(TaurusTLS, submodule `backend/3thParty/TaurusTLS`, pinned tag in DEPENDENCIES.md; OpenSSL
+loaded once, `ETlsUnavailable` when it can't). Never use `TIdSSLIOHandlerSocketOpenSSL`.
+No certificate verification (as before). Ingest/EPG use System.Net.HttpClient and never
+needed it. Not converted: serving the portal over HTTPS (`UseHttps`, MARS's Indy server).
+
+## M3U groups
+
+The M3U reader creates one catalog category per distinct `group-title` and content type
+(`TM3UReader.AddGroupCategories`); a stream without a group goes to `Ungrouped`. Before
+that fix M3U sources had no categories, so the group-first catalog showed nothing.
 
 ## Config in the data volume (1.2.35)
 

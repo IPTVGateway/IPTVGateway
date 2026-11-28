@@ -37,6 +37,9 @@ type
     [Test] procedure MirrorPasswordEmptyKeeps;
     /// <summary>The admin JSON masks secret query values of url and epgUrl.</summary>
     [Test] procedure SourceAdminJsonMasksUrlSecrets;
+    /// <summary>A bouquet's proxy mode and proxy login survive JSON (also the settings
+    /// file); an unknown mode keeps the current one.</summary>
+    [Test] procedure ListProxyModeRoundTrips;
   end;
 
 implementation
@@ -410,6 +413,48 @@ begin
   finally
     FreeAndNil(lJson);
     FreeAndNil(lSource);
+  end;
+end;
+
+procedure TSerializerTests.ListProxyModeRoundTrips;
+var
+  lList, lBack: TCustomList;
+  lJson: TJSONObject;
+begin
+  lList := TCustomList.Create;
+  lBack := TCustomList.Create;
+  try
+    lList.Name := 'Living room';
+    lList.ProxyMode := lpmLogin;
+    lList.ProxyUsername := 'away';
+    lList.ProxyPassword := 'pw2';
+    lJson := ListToJson(lList);
+    try
+      Assert.AreEqual('login', lJson.GetValue<string>('proxyMode'));
+      ListFromJson(lJson, lBack);
+    finally
+      FreeAndNil(lJson);
+    end;
+    Assert.AreEqual(Ord(lpmLogin), Ord(lBack.ProxyMode));
+    Assert.AreEqual('away', lBack.ProxyUsername);
+    Assert.AreEqual('pw2', lBack.ProxyPassword);
+    lJson := TJSONObject.ParseJSONValue('{"proxyMode":"sometimes"}') as TJSONObject;
+    try
+      ListFromJson(lJson, lBack);
+    finally
+      FreeAndNil(lJson);
+    end;
+    Assert.AreEqual(Ord(lpmLogin), Ord(lBack.ProxyMode), 'unknown mode keeps the current one');
+    lJson := TJSONObject.ParseJSONValue('{"proxyMode":" ALWAYS "}') as TJSONObject;
+    try
+      ListFromJson(lJson, lBack);
+    finally
+      FreeAndNil(lJson);
+    end;
+    Assert.AreEqual(Ord(lpmAlways), Ord(lBack.ProxyMode), 'case-insensitive, trimmed');
+  finally
+    FreeAndNil(lBack);
+    FreeAndNil(lList);
   end;
 end;
 

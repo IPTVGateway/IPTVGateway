@@ -175,7 +175,15 @@ export interface CustomList {
   enabled: boolean
   /** id of the list this one mirrors (0/undefined = a normal list with its own channels) */
   mirrorOfListId?: number
+  /** how the streams reach the box: 'off' = direct (default), 'always' = through the
+   *  stream relay, 'login' = direct with the normal login, relayed with the proxy login */
+  proxyMode?: ListProxyMode
+  /** the second box login of proxyMode 'login' */
+  proxyUsername?: string
+  proxyPassword?: string
 }
+
+export type ListProxyMode = 'off' | 'always' | 'login'
 
 /** A mirror bouquet's own provider account for one source ('' = the source's value). */
 export interface MirrorCredential {

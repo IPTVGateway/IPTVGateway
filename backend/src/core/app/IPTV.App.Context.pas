@@ -119,6 +119,10 @@ type
     procedure UpdateAllowedHosts(const AHosts: TArray<string>);
     /// <summary>Switch the daily update check on/off; persisted.</summary>
     procedure SetUpdateCheck(AEnabled: Boolean);
+    /// <summary>Start or stop the stream relay for the bouquets: needed while an enabled
+    /// bouquet has its own proxy mode. Call after a bouquet was saved, deleted or
+    /// imported.</summary>
+    procedure SyncListRelay;
     /// <summary>What the update check found (Enabled False and no version before Start).</summary>
     function UpdateInfo: TUpdateInfo;
     /// Media-server config: the global group filter, the base URL boxes use, and the
@@ -367,6 +371,7 @@ begin
 
   FServer := TApiServer.Create(FConfig, FLog);
   FServer.Start;
+  SyncListRelay; // a bouquet with its own proxy mode needs the relay
 
   FScheduler := TDailyScheduler.Create(FConfig.RefreshHour, FConfig.RefreshMinute,
     procedure
@@ -665,6 +670,31 @@ begin
     FConfig.AllowedHosts := lHosts;
     FConfig.Save(FConfigPath);
     Log(Format('Admin API: %d extra allowed host name(s)', [Length(lHosts)]));
+  finally
+    TMonitor.Exit(FConfigLock);
+  end;
+end;
+
+procedure TAppContext.SyncListRelay;
+var
+  lLists: TObjectList<TCustomList>;
+  lList: TCustomList;
+  lWant: Boolean;
+begin
+  if not Assigned(FServer) then
+    Exit;
+  lWant := False;
+  lLists := FStore.LoadLists;
+  try
+    for lList in lLists do
+      if lList.Enabled and (lList.ProxyMode <> lpmOff) then
+        lWant := True;
+  finally
+    FreeAndNil(lLists);
+  end;
+  TMonitor.Enter(FConfigLock); // lock order: config lock, then the server's
+  try
+    FServer.SetListsWantRelay(lWant);
   finally
     TMonitor.Exit(FConfigLock);
   end;

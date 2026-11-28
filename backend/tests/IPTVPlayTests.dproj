@@ -37,7 +37,8 @@
         <SanitizedProjectName>IPTVPlayTests</SanitizedProjectName>
         <DCC_DcuOutput>D:\Data\Delphi\DCU\$(ProductVersion)\$(ProjectName)\$(Platform)\$(Config)</DCC_DcuOutput>
         <DCC_ExeOutput>..\..\.Output\$(Platform)\$(Config)</DCC_ExeOutput>
-        <DCC_UnitSearchPath>..\src\core\app;..\src\core\model;..\src\core\sources;..\src\core\storage;..\src\core\ingest;..\src\core\scheduler;..\src\core\api;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+        <DCC_IncludePath>..\3thParty\TaurusTLS\Source;$(DCC_IncludePath)</DCC_IncludePath>
+        <DCC_UnitSearchPath>..\3thParty\TaurusTLS\Source;..\src\core\app;..\src\core\model;..\src\core\sources;..\src\core\storage;..\src\core\ingest;..\src\core\scheduler;..\src\core\api;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
         <DCC_Namespace>System;Xml;Data;Datasnap;Web;Soap;$(DCC_Namespace)</DCC_Namespace>
         <VerInfo_Locale>1043</VerInfo_Locale>
     </PropertyGroup>

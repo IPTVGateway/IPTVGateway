@@ -111,6 +111,13 @@ type
     [Test] procedure MirrorListStreamByIdScopedToMaster;
     /// <summary>Mirror rules: no self / unknown / chained mirror, empty first, master delete blocked.</summary>
     [Test] procedure MirrorValidationRules;
+    /// <summary>Proxy mode "separate login": the second login resolves the same bouquet,
+    /// flagged and carrying that login; the normal login stays direct; the mode and the
+    /// login are stored; "always" relays every login.</summary>
+    [Test] procedure ProxyLoginResolvesSameBouquet;
+    /// <summary>The proxy login must be complete, differ from the bouquet's own login and
+    /// from every other bouquet's logins (both ways).</summary>
+    [Test] procedure ProxyLoginValidationRules;
     /// <summary>A mirror's credentials go with the list and with the source.</summary>
     [Test] procedure MirrorCredentialsDeletedWithListAndSource;
     /// <summary>CountNew with UseHiddenFlag skips filtered rows; MarkAllSeen clears them too.</summary>
@@ -1404,6 +1411,111 @@ begin
     Assert.AreEqual('Bravo', lCh[4].Name);
   finally
     FreeAndNil(lCh);
+  end;
+end;
+
+function NewProxyList(const AName, AUser, APass: string; AMode: TListProxyMode;
+  const AProxyUser, AProxyPass: string): TCustomList;
+begin
+  Result := TCustomList.Create;
+  Result.Name := AName;
+  Result.OutputUsername := AUser;
+  Result.OutputPassword := APass;
+  Result.ProxyMode := AMode;
+  Result.ProxyUsername := AProxyUser;
+  Result.ProxyPassword := AProxyPass;
+end;
+
+procedure TStorageTests.ProxyLoginResolvesSameBouquet;
+var
+  lStore: IStore;
+  lList, lHit: TCustomList;
+  lLists: TObjectList<TCustomList>;
+  lId: Integer;
+begin
+  lStore := NewStore(FDbPath);
+  lList := NewProxyList('Living room', 'home', 'pw1', lpmLogin, 'away', 'pw2');
+  try
+    lId := lStore.SaveList(lList);
+  finally
+    FreeAndNil(lList);
+  end;
+
+  lHit := lStore.FindListByCredentials('home', 'pw1');
+  try
+    Assert.IsNotNull(lHit, 'normal login');
+    Assert.AreEqual(lId, lHit.Id);
+    Assert.IsFalse(lHit.ViaProxyLogin, 'normal login is not the proxy login');
+    Assert.IsFalse(lHit.RelaysOutput, 'normal login stays direct');
+    Assert.AreEqual('home', lHit.OutputUsername);
+  finally
+    FreeAndNil(lHit);
+  end;
+
+  lHit := lStore.FindListByCredentials('away', 'pw2');
+  try
+    Assert.IsNotNull(lHit, 'proxy login');
+    Assert.AreEqual(lId, lHit.Id, 'the same bouquet');
+    Assert.IsTrue(lHit.ViaProxyLogin);
+    Assert.IsTrue(lHit.RelaysOutput, 'proxy login is relayed');
+    Assert.AreEqual('away', lHit.OutputUsername, 'URLs carry the login the box used');
+    Assert.AreEqual('pw2', lHit.OutputPassword);
+  finally
+    FreeAndNil(lHit);
+  end;
+  Assert.IsNull(lStore.FindListByCredentials('away', 'wrong'), 'wrong proxy password');
+
+  lLists := lStore.LoadLists;
+  try
+    Assert.AreEqual(Ord(lpmLogin), Ord(lLists[0].ProxyMode), 'mode stored');
+    Assert.AreEqual('away', lLists[0].ProxyUsername);
+    Assert.AreEqual('pw2', lLists[0].ProxyPassword);
+    // switch to "always": every login is relayed, the proxy login no longer works
+    lLists[0].ProxyMode := lpmAlways;
+    lStore.SaveList(lLists[0]);
+  finally
+    FreeAndNil(lLists);
+  end;
+  lHit := lStore.FindListByCredentials('home', 'pw1');
+  try
+    Assert.IsTrue(lHit.RelaysOutput, 'always: the normal login is relayed');
+  finally
+    FreeAndNil(lHit);
+  end;
+  Assert.IsNull(lStore.FindListByCredentials('away', 'pw2'), 'only mode "login" accepts the proxy login');
+end;
+
+procedure TStorageTests.ProxyLoginValidationRules;
+var
+  lStore: IStore;
+  lList: TCustomList;
+begin
+  lStore := NewStore(FDbPath);
+  lList := NewProxyList('A', 'home', 'pw', lpmLogin, '', '');
+  try
+    Assert.WillRaise(procedure begin lStore.SaveList(lList) end, EStoreValidation, 'login missing');
+    lList.ProxyUsername := 'home';
+    lList.ProxyPassword := 'other';
+    Assert.WillRaise(procedure begin lStore.SaveList(lList) end, EStoreValidation, 'same as own login');
+    lList.ProxyUsername := 'away';
+    lStore.SaveList(lList);
+  finally
+    FreeAndNil(lList);
+  end;
+  lList := NewProxyList('B', 'away', 'x', lpmOff, '', '');
+  try
+    Assert.WillRaise(procedure begin lStore.SaveList(lList) end, EStoreValidation,
+      'own login = another bouquet''s proxy login');
+    lList.OutputUsername := 'kids';
+    lList.ProxyMode := lpmLogin;
+    lList.ProxyUsername := 'home';
+    lList.ProxyPassword := 'y';
+    Assert.WillRaise(procedure begin lStore.SaveList(lList) end, EStoreValidation,
+      'proxy login = another bouquet''s own login');
+    lList.ProxyUsername := 'kids-away';
+    lStore.SaveList(lList);
+  finally
+    FreeAndNil(lList);
   end;
 end;
 

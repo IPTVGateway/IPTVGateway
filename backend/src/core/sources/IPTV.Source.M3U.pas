@@ -27,6 +27,8 @@ type
   private
     function GetAttr(const ALine, AName: string): string;
     function GuessContentType(const AGroup, AUrl: string): Integer;
+    /// One category per distinct group-title and content type of the parsed streams.
+    procedure AddGroupCategories(ASnapshot: TSourceSnapshot);
   public
     /// Pure parser: M3U text in, snapshot populated. Public so tests can drive it.
     /// AUser/APass are the provider credentials (from the source fields or the
@@ -48,6 +50,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.RegularExpressions,
+  System.Generics.Collections,
   System.Net.HttpClient,
   System.IOUtils,
   // Own units
@@ -82,6 +85,10 @@ const
   cQueryPassword = 'password';
 
   cIgnoreCase = True;                  // string.StartsWith AIgnoreCase
+
+  // the catalog group of streams without a group-title
+  cUngroupedGroup = 'Ungrouped';
+  cGroupKeySep = '|';                  // content type | group in the de-dup key
 
 { TM3UReader }
 
@@ -204,6 +211,40 @@ begin
   for i := ASnapshot.Streams.Count - 1 downto 0 do
     if ASnapshot.Streams[i].UpstreamUrl = '' then
       ASnapshot.Streams.Delete(i);
+
+  AddGroupCategories(ASnapshot);
+end;
+
+procedure TM3UReader.AddGroupCategories(ASnapshot: TSourceSnapshot);
+var
+  lSeen: TDictionary<string, Boolean>;
+  lStream: TStreamItem;
+  lCat: TCategory;
+  lKey: string;
+begin
+  // An M3U has no category list of its own: every distinct group-title (per content
+  // type) becomes one, so the catalog - which lists groups first - shows the channels.
+  // A stream without a group-title goes into one "Ungrouped" group.
+  lSeen := TDictionary<string, Boolean>.Create;
+  try
+    for lStream in ASnapshot.Streams do
+    begin
+      if lStream.CategoryUpstreamId = '' then
+        lStream.CategoryUpstreamId := cUngroupedGroup;
+      lKey := IntToStr(Ord(lStream.ContentType)) + cGroupKeySep + lStream.CategoryUpstreamId;
+      if lSeen.ContainsKey(lKey) then
+        Continue;
+      lSeen.Add(lKey, True);
+      lCat := TCategory.Create;
+      ASnapshot.Categories.Add(lCat); // owned at once
+      lCat.SourceId := ASnapshot.SourceId;
+      lCat.ContentType := lStream.ContentType;
+      lCat.UpstreamId := lStream.CategoryUpstreamId;
+      lCat.Name := lStream.CategoryUpstreamId;
+    end;
+  finally
+    FreeAndNil(lSeen);
+  end;
 end;
 
 function TM3UReader.Read(const ASource: TSourceConfig): TSourceSnapshot;

@@ -299,6 +299,13 @@ begin
     Result := AValue;
 end;
 
+// Does this box get relay URLs? The global proxyStreams switch relays every bouquet;
+// otherwise the bouquet's own proxy mode decides (always, or only for its proxy login).
+function RelayFor(const AList: TCustomList): Boolean;
+begin
+  Result := App.Config.ProxyStreams or ((AList <> nil) and AList.RelaysOutput);
+end;
+
 function AccountInfo(const AList: TCustomList): TJSONObject;
 var
   lUserInfo, lServerInfo: TJSONObject;
@@ -323,7 +330,7 @@ begin
   // providers that drop .ts connections every ~20 s (measured 2026-11-07)
   lFormats := TJSONArray.Create;
   // in proxy mode the relay serves TS only (HLS can't be relayed; it is bounced)
-  if not App.Config.ProxyStreams then
+  if not RelayFor(AList) then
     lFormats.Add(cExtM3u8);
   lFormats.Add(cExtTs);
   lUserInfo.AddPair('allowed_output_formats', lFormats);
@@ -334,7 +341,7 @@ begin
   // box construct a broken stream URL and silently fail to connect.
   // (never raises: a bad publicBaseUrl must not turn every box login into a 500)
   // in proxy mode the box must stream from the relay port, not the API port
-  if App.Config.ProxyStreams then
+  if RelayFor(AList) then
     lPortNo := App.Config.ProxyPort
   else
   begin
@@ -348,12 +355,12 @@ begin
   // only advertise an https port when we actually serve TLS, else a box that
   // prefers https tries it against a plain-HTTP listener and fails to connect
   // (the relay port in proxy mode is always plain http, also with TLS on the API)
-  if App.Config.UseHttps and not App.Config.ProxyStreams then
+  if App.Config.UseHttps and not RelayFor(AList) then
     lServerInfo.AddPair('https_port', lPortNo.ToString)
   else
     lServerInfo.AddPair('https_port', '0');
   lServerInfo.AddPair('rtmp_port', '0');
-  if App.Config.ProxyStreams then
+  if RelayFor(AList) then
     lServerInfo.AddPair('server_protocol', cSchemeHttp)
   else
     lServerInfo.AddPair('server_protocol', PublicScheme);
@@ -927,7 +934,7 @@ begin
       // (lHls: lTarget already is the provider's playlist)
       if not lHls then
       begin
-        if App.Config.ProxyStreams then
+        if RelayFor(lList) then
           // rebuilt from the RESOLVED id (+ the validated container), never the raw path token
           lTarget := Format('http://%s:%d/live/%s/%s/%s', [PublicHost, App.Config.ProxyPort,
             PathCred(lList.OutputUsername), PathCred(lList.OutputPassword),
@@ -941,7 +948,7 @@ begin
       // always name the upstream provider being routed to (in proxy mode Target is
       // our own relay URL, so the provider would otherwise be invisible in the log)
       lProvider := ProviderLabel(lStream.SourceId, lStream.UpstreamUrl);
-      if App.Config.ProxyStreams and not lHls then
+      if RelayFor(lList) and not lHls then
         App.Log(Format('  proxy stream %d "%s" -> provider %s  [relay %s]',
           [lStream.Id, lStream.Name, lProvider, lMasked]))
       else
@@ -993,7 +1000,7 @@ begin
     try
       // only .ts / .m3u8 are passed on ('' = the provider's default container)
       lExt := LiveRequestExt(RequestedExt(AId));
-      if App.Config.ProxyStreams then
+      if RelayFor(lList) then
       begin
         lTarget := Format('http://%s:%d/timeshift/%s/%s/%d/%s/%d.%s',
           [PublicHost, App.Config.ProxyPort, PathCred(lList.OutputUsername), PathCred(lList.OutputPassword),
@@ -1082,7 +1089,7 @@ begin
   end;
   try
     lPrefix := '';
-    if App.Config.ProxyStreams then
+    if RelayFor(lList) then
     begin
       lPrefix := Format('http://%s:%d/live/%s/%s/',
         [PublicHost, App.Config.ProxyPort, PathCred(lList.OutputUsername), PathCred(lList.OutputPassword)]);

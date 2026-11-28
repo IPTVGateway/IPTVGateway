@@ -87,6 +87,9 @@ type
     function ListMasterId(AListId: Integer): Integer;
     /// Raise EStoreValidation when AList.MirrorOfListId breaks a mirror rule (see IStore.SaveList).
     procedure ValidateMirror(const AList: TCustomList);
+    /// lpmLogin needs a complete proxy login, different from the bouquet's own login
+    /// and from every other bouquet's logins (raises EStoreValidation).
+    procedure ValidateProxyLogin(const AList: TCustomList);
     /// The names of the lists that mirror AListId, A-Z.
     function MirrorNamesOf(AListId: Integer): TArray<string>;
     /// The playback accounts of a mirror bouquet per source id (caller frees).
@@ -310,6 +313,11 @@ const
   cMsgMasterHasMirrors = 'This bouquet is mirrored by %s - delete those mirrors first';
   cMsgNotAMirror = 'Only a mirror bouquet has its own provider credentials';
 
+  // stream relay per bouquet: the proxy login's validation messages (400 text)
+  cMsgProxyLoginMissing = 'Set a username and password for the proxy login';
+  cMsgProxyLoginSameAsBox = 'The proxy login must differ from the bouquet''s own login';
+  cMsgProxyLoginInUse = 'The username "%s" is already a login of bouquet "%s"';
+
 // Strong IPTV group/name delimiters. We deliberately exclude '-' and '.' since
 // VOD titles use them freely, which would explode the discovered-prefix list.
 // Includes the Unicode vertical bars providers decorate names with (┃ │ ¦ ｜ …) —
@@ -407,7 +415,9 @@ const
     CREATE TABLE IF NOT EXISTS lists (
       id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
       output_username TEXT NOT NULL DEFAULT '', output_password TEXT NOT NULL DEFAULT '',
-      enabled INTEGER NOT NULL DEFAULT 1, mirror_of_list_id INTEGER NOT NULL DEFAULT 0)
+      enabled INTEGER NOT NULL DEFAULT 1, mirror_of_list_id INTEGER NOT NULL DEFAULT 0,
+      proxy_mode INTEGER NOT NULL DEFAULT 0,
+      proxy_username TEXT NOT NULL DEFAULT '', proxy_password TEXT NOT NULL DEFAULT '')
     ''',
 
     '''
@@ -560,6 +570,10 @@ begin
   // mirror bouquets: the master a list mirrors (0 = own channels) and the mirror's
   // own provider account per source (playback only)
   AddColumn('lists', 'mirror_of_list_id INTEGER NOT NULL DEFAULT 0');
+  // stream relay per bouquet: 0 off / 1 always / 2 only with the second (proxy) login
+  AddColumn('lists', 'proxy_mode INTEGER NOT NULL DEFAULT 0');
+  AddColumn('lists', 'proxy_username TEXT NOT NULL DEFAULT ''''');
+  AddColumn('lists', 'proxy_password TEXT NOT NULL DEFAULT ''''');
   Exec('''
     CREATE TABLE IF NOT EXISTS list_source_credentials (
       list_id INTEGER NOT NULL, source_id INTEGER NOT NULL,
@@ -3156,6 +3170,10 @@ begin
   Result.OutputPassword := AQuery.FieldByName('output_password').AsString;
   Result.Enabled := AQuery.FieldByName('enabled').AsInteger <> 0;
   Result.MirrorOfListId := AQuery.FieldByName('mirror_of_list_id').AsInteger;
+  Result.ProxyMode := TListProxyMode(EnsureRange(AQuery.FieldByName('proxy_mode').AsInteger,
+    Ord(Low(TListProxyMode)), Ord(High(TListProxyMode))));
+  Result.ProxyUsername := AQuery.FieldByName('proxy_username').AsString;
+  Result.ProxyPassword := AQuery.FieldByName('proxy_password').AsString;
 end;
 
 function TSQLiteStore.LoadLists: TObjectList<TCustomList>;
@@ -3214,6 +3232,40 @@ begin
   end;
 end;
 
+procedure TSQLiteStore.ValidateProxyLogin(const AList: TCustomList);
+var
+  lQuery: TFDQuery;
+begin
+  lQuery := NewQuery;
+  try
+    // the bouquet's own login may not be another bouquet's proxy login
+    if AList.OutputUsername <> '' then
+    begin
+      lQuery.Open('SELECT name FROM lists WHERE id<>:id AND proxy_mode=:m AND proxy_username=:u LIMIT 1',
+        [AList.Id, Ord(lpmLogin), AList.OutputUsername], [ftInteger, ftInteger, ftWideString]);
+      if not lQuery.IsEmpty then
+        raise EStoreValidation.CreateFmt(cMsgProxyLoginInUse, [AList.OutputUsername, lQuery.Fields[0].AsString]);
+      lQuery.Close;
+    end;
+    if AList.ProxyMode <> lpmLogin then
+      Exit;
+    if (AList.ProxyUsername.Trim = '') or (AList.ProxyPassword = '') then
+      raise EStoreValidation.Create(cMsgProxyLoginMissing);
+    if AList.ProxyUsername = AList.OutputUsername then
+      raise EStoreValidation.Create(cMsgProxyLoginSameAsBox);
+    lQuery.Open('''
+      SELECT name FROM lists
+      WHERE id<>:id AND (output_username=:u OR (proxy_mode=:m AND proxy_username=:u2))
+      LIMIT 1
+      ''', [AList.Id, AList.ProxyUsername, Ord(lpmLogin), AList.ProxyUsername],
+      [ftInteger, ftWideString, ftInteger, ftWideString]);
+    if not lQuery.IsEmpty then
+      raise EStoreValidation.CreateFmt(cMsgProxyLoginInUse, [AList.ProxyUsername, lQuery.Fields[0].AsString]);
+  finally
+    FreeAndNil(lQuery);
+  end;
+end;
+
 procedure TSQLiteStore.ValidateMirror(const AList: TCustomList);
 var
   lQuery: TFDQuery;
@@ -3255,20 +3307,22 @@ var
   lQuery: TFDQuery;
 begin
   ValidateMirror(AList);
+  ValidateProxyLogin(AList);
   lQuery := NewQuery;
   try
     FConn.StartTransaction;
     try
       if AList.Id = 0 then
         lQuery.SQL.Text := '''
-          INSERT INTO lists(name,output_username,output_password,enabled,mirror_of_list_id)
-          VALUES(:name,:u,:p,:enabled,:m)
+          INSERT INTO lists(name,output_username,output_password,enabled,mirror_of_list_id,
+            proxy_mode,proxy_username,proxy_password)
+          VALUES(:name,:u,:p,:enabled,:m,:pm,:pu,:pp)
           '''
       else
       begin
         lQuery.SQL.Text := '''
           UPDATE lists SET name=:name,output_username=:u,output_password=:p,enabled=:enabled,
-            mirror_of_list_id=:m
+            mirror_of_list_id=:m,proxy_mode=:pm,proxy_username=:pu,proxy_password=:pp
           WHERE id=:id
           ''';
         lQuery.ParamByName('id').AsInteger := AList.Id;
@@ -3278,6 +3332,9 @@ begin
       lQuery.ParamByName('p').AsWideString := AList.OutputPassword;
       lQuery.ParamByName('enabled').AsInteger := Ord(AList.Enabled);
       lQuery.ParamByName('m').AsInteger := AList.MirrorOfListId;
+      lQuery.ParamByName('pm').AsInteger := Ord(AList.ProxyMode);
+      lQuery.ParamByName('pu').AsWideString := AList.ProxyUsername;
+      lQuery.ParamByName('pp').AsWideString := AList.ProxyPassword;
       lQuery.ExecSQL;
       if AList.Id = 0 then
         Result := FConn.GetLastAutoGenValue('')
@@ -3469,7 +3526,22 @@ begin
       lQuery.Open('SELECT * FROM lists WHERE enabled=1 AND output_username=:u AND output_password=:p LIMIT 1',
         [AUser, APass], [ftWideString, ftWideString]);
     if not lQuery.IsEmpty then
-      Result := ReadList(lQuery);
+      Result := ReadList(lQuery)
+    else if AUser <> '' then
+    begin
+      // the bouquet's second, relayed login (proxy mode "separate login")
+      lQuery.Close;
+      lQuery.Open('SELECT * FROM lists WHERE enabled=1 AND proxy_mode=:m AND proxy_username=:u AND ' +
+        'proxy_password=:p LIMIT 1', [Ord(lpmLogin), AUser, APass], [ftInteger, ftWideString, ftWideString]);
+      if not lQuery.IsEmpty then
+      begin
+        Result := ReadList(lQuery);
+        // the box is handed URLs with the login it used, so they stay relayed
+        Result.OutputUsername := Result.ProxyUsername;
+        Result.OutputPassword := Result.ProxyPassword;
+        Result.ViaProxyLogin := True;
+      end;
+    end;
   finally
     FreeAndNil(lQuery);
   end;

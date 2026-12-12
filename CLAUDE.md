@@ -48,7 +48,7 @@ filter, rename and sort multiple IPTV providers.*
 ## Architecture: one core, three thin hosts, one worker thread
 
 All behaviour lives in `backend/src/core`. The real work runs on a dedicated
-worker thread **`TAppRunner`** (`core/app/IPTV.App.Runner.pas`) which owns the
+worker thread **`TAppRunner`** (`core/app/IPTV.App.Runner.pas`, a `TWorkerRunner` of `mvr.Core.Worker`) which owns the
 `TAppContext` for its whole lifetime. A host never runs work itself — it only
 *controls* the runner (create = start; `SignalStop`/`StopAndWait` = stop). This
 is the service rule: keep the control thread free, do the work on its own thread.

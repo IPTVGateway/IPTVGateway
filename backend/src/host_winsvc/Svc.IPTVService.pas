@@ -211,12 +211,15 @@ begin
     // the app starts on the runner's thread: wait (within the SCM's start timeout)
     // for the outcome, so a bind failure shows as a failed start in services.msc
     // and the Event Log instead of "Running" while nothing listens
+    // (WaitStartDone is True only when the app runs; a failed start sets StartError)
     if not FRunner.WaitStartDone(cStartWaitMs) then
+    begin
+      if FRunner.StartError <> '' then
+        raise Exception.Create(FRunner.StartError);
       // still starting (slow disk / DB migration): report Running, the outcome is
       // logged by the runner when it comes
-      SvcLog('Start still in progress after the SCM wait - reporting Running')
-    else if FRunner.StartError <> '' then
-      raise Exception.Create(FRunner.StartError);
+      SvcLog('Start still in progress after the SCM wait - reporting Running');
+    end;
     Started := True;
   except
     on E: Exception do

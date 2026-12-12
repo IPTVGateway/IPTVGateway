@@ -20,6 +20,11 @@ All notable changes to IPTV Gateway. Released versions are also on the
   size limit, malformed URLs and cookies answered 400, a `Host` header can no longer
   change the routed path, JWT and rate-limit hardening) and the MCP support used above.
   Its JWT backend on Windows moved to mORMot 2.
+- **Shared code from mvrCommon** (the common library of the author's projects, a git
+  submodule like MARS): the failed-login lockout, address checks, random tokens, the
+  update check's version handling, the Log tab's memory, the atomic `config.json` save
+  and the worker thread now use the shared units. No visible change; `config.json` is
+  now written as UTF-8 without a BOM (older files still load). GitHub issues #3 to #9.
 
 ## [1.2.44] - 2026-11-28
 

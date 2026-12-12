@@ -222,7 +222,7 @@ quoted `;`-list (separate `-U..\x` args get misparsed by PowerShell):
 ```powershell
 $BDS="<RAD Studio 13 dir>"; $LIB="$BDS\lib\Win32\release"
 $DCU="<a DCU folder>"; $EXE="..\..\.Output\Win32\Debug"
-$U="..\3thParty\TaurusTLS\Source;..\src\core\model;..\src\core\sources;..\src\core\storage;..\src\core\app;..\src\core\api;..\src\core\ingest;..\src\core\scheduler"
+$U="..\3thParty\TaurusTLS\Source;..\3thParty\mvrCommon\src\core;..\src\core\model;..\src\core\sources;..\src\core\storage;..\src\core\app;..\src\core\api;..\src\core\ingest;..\src\core\scheduler"
 & "$BDS\bin\dcc32.exe" -B "-U$LIB;$U" "-I..\3thParty\TaurusTLS\Source" "-NSSystem;Winapi;Data;Xml;Web;Soap;FireDAC" "-NU$DCU" "-N0$DCU" "-E$EXE" IPTVPlayTests.dpr
 & "$EXE\IPTVPlayTests.exe"   # exits non-zero on failure (298 tests as of the MCP server)
 ```
@@ -611,3 +611,25 @@ before the listener opens, GETs a few endpoints to itself serially (header
   don't stream — test with a real channel (e.g. `NL| NPO 1 HD`).
 - One shared FireDAC SQLite connection is NOT thread-safe; all store access is
   serialised via `TLockingStore` (a refresh + a box request hit it concurrently).
+
+## mvrCommon (shared code)
+
+<!-- mvrCommon:begin (maintained by backend\3thParty\mvrCommon\tools\setup-consumer.ps1) -->
+- Shared units, tools and rules come from **mvrCommon** (https://github.com/mvanrijnen/mvrCommon), a git submodule
+  at `backend\3thParty\mvrCommon` that tracks branch `stable`. Clone with `git clone --recurse-submodules`, or run
+  `git submodule update --init` after a plain clone.
+- Before writing a helper (log, atomic file write, version compare, update check, crypto, HTTPS GET, autostart,
+  theme, worker thread, console host, URL checks, login throttle), look in `backend\3thParty\mvrCommon\docs\units.md`
+  and use the shared unit. Unit search path: `backend\3thParty\mvrCommon\src\core` (cross-platform), `...\src\win`
+  (Windows), `...\src\ui` (VCL).
+- Changes to shared code are made in mvrCommon itself (its `CLAUDE.md` has the rules), never in a local copy.
+  The `/mvrcommon` skill (`.claude\skills\mvrcommon`) has the steps for status, update and changes.
+- **When to add something to mvrCommon:** when a second project needs it, or the same code already exists in two
+  projects; and always for a fix in code that is general by nature. Keep it in the project when it carries app
+  knowledge (names, schemas, settings, paths) or is tied to a third-party library that a project vendors itself
+  (MARS, Indy, mORMot). In doubt: keep it local and add a candidate line under "Not (yet) shared" in
+  mvrCommon's `docs\units.md`.
+- Commit only submodule pointers that are on mvrCommon's `stable` branch, each in its own commit.
+- UI texts of mvrCommon units: the .rc embeds `backend\3thParty\mvrCommon\lang\en.po` as `MVR_LANG_EN RCDATA` next to the
+  project's own `LANG_EN` (only when the project uses `mvr.Core.Lang`).
+<!-- mvrCommon:end -->

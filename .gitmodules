@@ -6,3 +6,7 @@
 	path = backend/3thParty/TaurusTLS
 	url = https://github.com/JPeterMugaas/TaurusTLS.git
 	shallow = true
+[submodule "backend/3thParty/mvrCommon"]
+	path = backend/3thParty/mvrCommon
+	url = https://github.com/mvanrijnen/mvrCommon.git
+	branch = stable

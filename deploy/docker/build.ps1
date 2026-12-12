@@ -105,11 +105,12 @@ if ($Version) { Write-Host "    version: $Version" -ForegroundColor DarkGray }
 if (-not $SkipBuild) {
   if (-not (Test-Path $rsvars)) { throw "rsvars.bat not found at $rsvars - pass -Bds <RAD Studio dir>" }
   if (-not (Test-Path $dproj))  { throw "project not found: $dproj" }
-  # MARS (+ its delphi-jose-jwt) and TaurusTLS are git submodules: empty after a clone
+  # MARS (+ its delphi-jose-jwt), TaurusTLS and mvrCommon are git submodules: empty after a clone
   # without --recursive
   $marsCheck = @('backend\3thParty\MARS\Source\MARS.Core.Engine.pas',
                  'backend\3thParty\MARS\ThirdParty\delphi-jose-jwt\Source\JOSE\JOSE.Core.JWT.pas',
-                 'backend\3thParty\TaurusTLS\Source\TaurusTLS.pas')
+                 'backend\3thParty\TaurusTLS\Source\TaurusTLS.pas',
+                 'backend\3thParty\mvrCommon\src\core\mvr.Core.Worker.pas')
   foreach ($m in $marsCheck) {
     if (-not (Test-Path (Join-Path $repo $m))) {
       throw "Submodule missing ($m). Run:  git submodule update --init --recursive --depth 1"

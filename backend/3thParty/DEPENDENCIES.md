@@ -74,6 +74,24 @@ Upgrade: `cd backend/3thParty/TaurusTLS`, `git fetch --depth 1 origin tag <tag>`
 `git checkout <tag>`, update this table, rebuild Win32 + Linux64, run the tests, and
 commit the submodule pointer on its own.
 
+## mvrCommon (shared code of the mvanrijnen projects): git submodule
+
+| | |
+|---|---|
+| Folder | `backend/3thParty/mvrCommon` (git submodule, branch `stable`) |
+| Upstream | https://github.com/mvanrijnen/mvrCommon |
+| Branch | `stable` (no releases; the submodule pointer pins the commit) |
+| Licence | MIT (`mvrCommon/LICENSE`) |
+
+RTL-only shared units (`mvr.Core.*`, Win32/Win64/Linux64) and Windows units
+(`mvr.Win.*`). Search paths: `mvrCommon\src\core` in all three host projects and the
+tests, `mvrCommon\src\win` in the Windows hosts only (`IPTVPlayDev`,
+`IPTVGateway_svc`). Catalogue: `mvrCommon/docs/units.md`.
+
+Update: `git -C backend/3thParty/mvrCommon pull` (stays on `stable`), rebuild Win32 +
+Linux64, run the tests, and commit the submodule pointer on its own. Changes to the
+shared code are made in mvrCommon itself (its `CLAUDE.md`), never in this copy.
+
 ## Not vendored here
 
 - **Indy, FireDAC, RTL**: part of RAD Studio 13.

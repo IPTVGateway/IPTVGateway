@@ -36,6 +36,9 @@ type
     [Test] procedure CorruptConfigIsKeptAsBackup;
     /// <summary>A leftover config.json.tmp is recovered.</summary>
     [Test] procedure InterruptedSaveIsRecovered;
+    /// <summary>Non-ASCII text survives a save/load (UTF-8 without BOM), and an older
+    /// config.json with a BOM still loads.</summary>
+    [Test] procedure Utf8RoundtripWithAndWithoutBom;
     /// <summary>trustedProxies survives a save/load (trimmed, blanks dropped) and is
     /// empty by default.</summary>
     [Test] procedure TrustedProxiesRoundtrip;
@@ -275,6 +278,28 @@ begin
     Assert.IsFalse(TFile.Exists(lPath + '.tmp'));
   finally
     TDirectory.Delete(lDir, True);
+  end;
+end;
+
+procedure TConfigTests.Utf8RoundtripWithAndWithoutBom;
+const
+  cPassword = 'p'#$00E4'ssw'#$00F6'rd '#$20AC' '#$043F#$0430#$0440#$043E#$043B#$044C;
+var
+  lConfig: TAppConfig;
+  lBytes: TBytes;
+begin
+  try
+    lConfig := TAppConfig.Default;
+    lConfig.AdminPasswordFile := cPassword;
+    lConfig.Save(FPath);
+    lBytes := TFile.ReadAllBytes(FPath);
+    Assert.IsTrue((Length(lBytes) > 0) and (lBytes[0] = Ord('{')), 'written without a BOM');
+    Assert.AreEqual(cPassword, TAppConfig.Load(FPath).AdminPassword, 'read back as UTF-8');
+    TFile.WriteAllText(FPath, '{"adminPassword": "' + cPassword + '"}', TEncoding.UTF8); // with BOM
+    Assert.AreEqual(cPassword, TAppConfig.Load(FPath).AdminPassword, 'a file with a BOM');
+  finally
+    if TFile.Exists(FPath) then
+      TFile.Delete(FPath);
   end;
 end;
 

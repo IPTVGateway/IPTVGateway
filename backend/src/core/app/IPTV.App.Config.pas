@@ -219,21 +219,15 @@ implementation
 
 uses
   // RTL
-{$IFDEF MSWINDOWS}
-  Winapi.Windows,
-{$ENDIF}
-{$IFDEF POSIX}
-  Posix.Stdio, // lets the RTL inline RenameFile (rename())
-{$ENDIF}
   System.SysUtils,
   System.IOUtils,
   System.JSON,
   System.Generics.Collections,
-  System.SyncObjs;
+  System.SyncObjs,
+  // mvrCommon
+  mvr.Core.Files;
 
 const
-  // atomic save: written to <path>.tmp first, then swapped in
-  cTempSuffix = '.tmp';
   // an unreadable config.json is kept as <path>.corrupt-<timestamp>
   cCorruptSuffix = '.corrupt-';
   cCorruptStampFormat = 'yyyymmdd-hhnnss';
@@ -301,30 +295,18 @@ const
 var
   GConfigSaveLock: TCriticalSection;
 
-// Put ASource in place of ATarget in ONE step (no window where neither exists, as
-// with Delete + Move): MoveFileEx(REPLACE_EXISTING) on Windows, rename() on POSIX.
-procedure ReplaceFileAtomic(const ASource, ATarget: string);
-begin
-{$IFDEF MSWINDOWS}
-  if not MoveFileEx(PChar(ASource), PChar(ATarget),
-    MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
-    RaiseLastOSError;
-{$ELSE}
-  if not RenameFile(ASource, ATarget) then // POSIX rename() replaces atomically
-    RaiseLastOSError;
-{$ENDIF}
-end;
-
 // A save that was cut off between writing the temp file and swapping it in (older
-// versions deleted config.json first) leaves only config.json.tmp: take that one.
+// versions deleted config.json first) leaves only config.json.tmp: take that one
+// (TAtomicFile.RecoverInterruptedSave; a .tmp next to a complete file is dropped).
 procedure RecoverInterruptedSave(const APath: string);
 begin
-  if (APath <> '') and not TFile.Exists(APath) and TFile.Exists(APath + cTempSuffix) then
-    try
-      ReplaceFileAtomic(APath + cTempSuffix, APath);
-    except
-      // best effort: Load then runs on defaults and reports it
-    end;
+  if APath = '' then
+    Exit;
+  try
+    TAtomicFile.RecoverInterruptedSave(APath);
+  except
+    // best effort: Load then runs on defaults and reports it
+  end;
 end;
 
 class function TAppConfig.Default: TAppConfig;
@@ -470,13 +452,13 @@ begin
     for lItem in AllowedHosts do
       lGroupArr.Add(lItem);
     lJson.AddPair(cKeyAllowedHosts, lGroupArr);
-    // atomic-ish: write a temp file, then swap it in, so a crash or a concurrent
-    // save never leaves a truncated config.json (which would load as defaults:
-    // admin open, Plex token gone); one save at a time
+    // atomic: TAtomicFile writes <path>.tmp (UTF-8, flushed) and renames it over
+    // config.json in one step, so a crash or a concurrent save never leaves a
+    // truncated config.json (which would load as defaults: admin open, Plex token
+    // gone); one save at a time
     GConfigSaveLock.Acquire;
     try
-      TFile.WriteAllText(APath + cTempSuffix, lJson.Format(cJsonIndent), TEncoding.UTF8);
-      ReplaceFileAtomic(APath + cTempSuffix, APath);
+      TAtomicFile.WriteText(APath, lJson.Format(cJsonIndent));
     finally
       GConfigSaveLock.Release;
     end;
@@ -542,7 +524,8 @@ begin
   begin
     // parse to a value first: a malformed OR non-object (e.g. a bare array) file
     // must fall back to defaults without raising EInvalidCast or leaking the node
-    lValue := TJSONObject.ParseJSONValue(TFile.ReadAllText(APath));
+    // UTF-8 with or without BOM (saves since the shared TAtomicFile have none)
+    lValue := TJSONObject.ParseJSONValue(TAtomicFile.ReadText(APath));
     if lValue is TJSONObject then
       lJson := TJSONObject(lValue)
     else

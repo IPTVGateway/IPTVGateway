@@ -559,7 +559,8 @@ Pure helpers live in `IPTV.Api.Security` (tests `Test.Security`) and, for the re
 - `IPTV.App.UpdateCheck` (`TUpdateChecker`, tests `Test.UpdateCheck`): a thread owned by
   `TAppContext` that, 2 min after start and then every 24 h, GETs
   `releases/latest/download/version.json` (`{"version": "x.y.z"}`, UA `IPTVGateway/<ver>`,
-  15 s timeout) and compares it with `APP_VERSION` (`CompareAppVersions`, numeric per part).
+  15 s timeout) and compares it with `APP_VERSION` (`TAppVersion` + `TUpdateCheck.ParseRelease` from mvrCommon;
+  the fetch itself stays ours).
   The last successful check (`update.checked_utc`, `update.latest_version` in app state)
   survives restarts, so a restart loop never re-checks within the day; a failure retries
   hourly and is logged once per run of failures. Nothing about the install is sent.

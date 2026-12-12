@@ -1,7 +1,8 @@
 unit Test.UpdateCheck;
 
-{ Tests for IPTV.App.UpdateCheck: version compare / validation, the version.json
-  parser, the due rule, and the checker thread with a fake fetch + state store. }
+{ Tests for IPTV.App.UpdateCheck: our URLs, and how the shared helpers it uses
+  (mvr.Core.Version / mvr.Core.UpdateCheck) treat our version.json and versions; the
+  checker thread with a fake fetch + state store. }
 
 interface
 
@@ -22,6 +23,8 @@ type
     [Test] procedure Manifest_Parse;
     /// <summary>Never checked, 24 h passed or the clock went back = due.</summary>
     [Test] procedure Due_Rule;
+    /// <summary>The manifest and release-page URLs stay what released versions use.</summary>
+    [Test] procedure Urls;
     /// <summary>Available only when enabled and the latest is newer.</summary>
     [Test] procedure Info_Available;
     /// <summary>A check stores the version + time and logs a newer version.</summary>
@@ -43,6 +46,9 @@ uses
   System.SyncObjs,
   System.DateUtils,
   System.Generics.Collections,
+  // mvrCommon
+  mvr.Core.Version,
+  mvr.Core.UpdateCheck,
   // own units
   IPTV.Core.Utils,
   IPTV.App.UpdateCheck;
@@ -146,41 +152,41 @@ end;
 
 procedure TUpdateCheckTests.Compare_Numeric;
 begin
-  Assert.IsTrue(CompareAppVersions('1.2.10', '1.2.9') > 0);
-  Assert.IsTrue(CompareAppVersions('1.2.9', '1.2.10') < 0);
-  Assert.AreEqual(0, CompareAppVersions('1.2.41', '1.2.41'));
-  Assert.AreEqual(0, CompareAppVersions('1.2', '1.2.0'));
-  Assert.IsTrue(CompareAppVersions('2.0', '1.99.99') > 0);
+  Assert.IsTrue(TAppVersion.Compare('1.2.10', '1.2.9') > 0);
+  Assert.IsTrue(TAppVersion.Compare('1.2.9', '1.2.10') < 0);
+  Assert.AreEqual(0, TAppVersion.Compare('1.2.41', '1.2.41'));
+  Assert.AreEqual(0, TAppVersion.Compare('1.2', '1.2.0'));
+  Assert.IsTrue(TAppVersion.Compare('2.0', '1.99.99') > 0);
 end;
 
 procedure TUpdateCheckTests.Valid_Versions;
 begin
-  Assert.IsTrue(IsValidAppVersion('1.2.42'));
-  Assert.IsTrue(IsValidAppVersion('2'));
-  Assert.IsTrue(IsValidAppVersion('1.2.3.4'));
-  Assert.IsFalse(IsValidAppVersion(''));
-  Assert.IsFalse(IsValidAppVersion('v1.2.42'));
-  Assert.IsFalse(IsValidAppVersion('1.2.3.4.5'));
-  Assert.IsFalse(IsValidAppVersion('1..2'));
-  Assert.IsFalse(IsValidAppVersion('1.2.42-beta'));
-  Assert.IsFalse(IsValidAppVersion('1.2.<script>'));
-  Assert.IsFalse(IsValidAppVersion('1.2.1234567'));
+  Assert.IsTrue(TAppVersion.IsVersion('1.2.42'));
+  Assert.IsTrue(TAppVersion.IsVersion('2'));
+  Assert.IsTrue(TAppVersion.IsVersion('1.2.3.4'));
+  Assert.IsFalse(TAppVersion.IsVersion(''));
+  Assert.IsFalse(TAppVersion.IsVersion('v1.2.42'));
+  Assert.IsFalse(TAppVersion.IsVersion('1.2.3.4.5'));
+  Assert.IsFalse(TAppVersion.IsVersion('1..2'));
+  Assert.IsFalse(TAppVersion.IsVersion('1.2.42-beta'));
+  Assert.IsFalse(TAppVersion.IsVersion('1.2.<script>'));
+  Assert.IsFalse(TAppVersion.IsVersion('1.2.1234567'));
 end;
 
 procedure TUpdateCheckTests.Manifest_Parse;
 var
-  lVersion: string;
+  lRelease: TReleaseInfo;
 begin
-  Assert.IsTrue(ParseVersionManifest(cManifestNewer, lVersion));
-  Assert.AreEqual('1.2.42', lVersion);
-  Assert.IsTrue(ParseVersionManifest('  {"version":" 1.3 ","extra":1}  ', lVersion));
-  Assert.AreEqual('1.3', lVersion);
-  Assert.IsFalse(ParseVersionManifest('', lVersion));
-  Assert.IsFalse(ParseVersionManifest('<html>Not Found</html>', lVersion));
-  Assert.IsFalse(ParseVersionManifest('{"version": 142}', lVersion));
-  Assert.IsFalse(ParseVersionManifest('{"version": "latest"}', lVersion));
-  Assert.AreEqual('', lVersion);
-  Assert.IsFalse(ParseVersionManifest('["1.2.42"]', lVersion));
+  Assert.IsTrue(TUpdateCheck.ParseRelease(cManifestNewer, UpdateRepo, lRelease));
+  Assert.AreEqual('1.2.42', lRelease.Version);
+  Assert.IsTrue(TUpdateCheck.ParseRelease('  {"version":" 1.3 ","extra":1}  ', UpdateRepo, lRelease));
+  Assert.AreEqual('1.3', lRelease.Version);
+  Assert.IsFalse(TUpdateCheck.ParseRelease('', UpdateRepo, lRelease));
+  Assert.IsFalse(TUpdateCheck.ParseRelease('<html>Not Found</html>', UpdateRepo, lRelease));
+  Assert.IsFalse(TUpdateCheck.ParseRelease('{"version": 142}', UpdateRepo, lRelease));
+  Assert.IsFalse(TUpdateCheck.ParseRelease('{"version": "latest"}', UpdateRepo, lRelease));
+  Assert.AreEqual('', lRelease.Version);
+  Assert.IsFalse(TUpdateCheck.ParseRelease('["1.2.42"]', UpdateRepo, lRelease));
 end;
 
 procedure TUpdateCheckTests.Due_Rule;
@@ -188,10 +194,19 @@ var
   lNow: TDateTime;
 begin
   lNow := EncodeDateTime(2026, 11, 15, 12, 0, 0, 0);
-  Assert.IsTrue(UpdateCheckDue(0, lNow));
-  Assert.IsFalse(UpdateCheckDue(IncHour(lNow, -23), lNow));
-  Assert.IsTrue(UpdateCheckDue(IncHour(lNow, -24), lNow));
-  Assert.IsTrue(UpdateCheckDue(IncHour(lNow, 2), lNow)); // the clock went back
+  Assert.IsTrue(TUpdateCheck.IsDue(0, lNow, cUpdateCheckIntervalHours));
+  Assert.IsFalse(TUpdateCheck.IsDue(IncHour(lNow, -23), lNow, cUpdateCheckIntervalHours));
+  Assert.IsTrue(TUpdateCheck.IsDue(IncHour(lNow, -24), lNow, cUpdateCheckIntervalHours));
+  Assert.IsTrue(TUpdateCheck.IsDue(IncHour(lNow, 2), lNow, cUpdateCheckIntervalHours)); // the clock went back
+end;
+
+procedure TUpdateCheckTests.Urls;
+begin
+  // what the released versions fetch and link to: must not change
+  Assert.AreEqual('https://github.com/IPTVGateway/IPTVGateway/releases/latest/download/version.json',
+    UpdateManifestUrl);
+  Assert.AreEqual('https://github.com/IPTVGateway/IPTVGateway/releases/tag/v1.2.42',
+    UpdateRepo.ReleaseTagUrl('1.2.42'));
 end;
 
 procedure TUpdateCheckTests.Info_Available;
@@ -209,7 +224,7 @@ begin
   Assert.IsFalse(lInfo.Available);
   lInfo.Latest := '1.2.42';
   Assert.IsTrue(lInfo.Available);
-  Assert.AreEqual(cUpdateReleaseTagUrl + '1.2.42', lInfo.ReleaseUrl);
+  Assert.AreEqual(UpdateRepo.ReleaseTagUrl('1.2.42'), lInfo.ReleaseUrl);
   lInfo.Enabled := False;
   Assert.IsFalse(lInfo.Available);
 end;
@@ -235,7 +250,7 @@ begin
         begin
           Result := lChecker.Info.CheckedUtc > 0;
         end), 'no check happened');
-      Assert.AreEqual(cUpdateManifestUrl, lUrl);
+      Assert.AreEqual(UpdateManifestUrl, lUrl);
       Assert.AreEqual('1.2.42', lChecker.Info.Latest);
       Assert.IsTrue(lChecker.Info.Available);
       Assert.AreEqual('1.2.42', lState.Loader()(cStateUpdateLatest));

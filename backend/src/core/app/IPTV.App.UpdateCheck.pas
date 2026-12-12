@@ -9,7 +9,11 @@ unit IPTV.App.UpdateCheck;
 
   The time of the last successful check is kept in the store's app state, so a
   restart (or a restart loop) does not check again within the interval. Can be
-  switched off (config.json "updateCheck": false, or Settings). }
+  switched off (config.json "updateCheck": false, or Settings).
+
+  Version compare, manifest parsing and the due rule come from mvrCommon (TAppVersion,
+  TUpdateCheck, TGitHubRepo); the download stays here on the caller's HTTP client (Indy /
+  System.Net, so it also runs in the Linux64 daemon). }
 
 interface
 
@@ -17,13 +21,15 @@ uses
   // RTL
   System.Classes,
   System.SysUtils,
-  System.SyncObjs;
+  System.SyncObjs,
+  // mvrCommon
+  mvr.Core.UpdateCheck;
 
 const
-  /// <summary>The asset every release carries (written by deploy\docker\build.ps1).</summary>
-  cUpdateManifestUrl = 'https://github.com/IPTVGateway/IPTVGateway/releases/latest/download/version.json';
-  /// <summary>Release page of a version: this prefix + the version.</summary>
-  cUpdateReleaseTagUrl = 'https://github.com/IPTVGateway/IPTVGateway/releases/tag/v';
+  /// <summary>Owner of the GitHub repository whose releases are checked.</summary>
+  cUpdateRepoOwner = 'IPTVGateway';
+  /// <summary>Name of the GitHub repository whose releases are checked.</summary>
+  cUpdateRepoName = 'IPTVGateway';
   /// <summary>Hours between two successful checks.</summary>
   cUpdateCheckIntervalHours = 24;
   /// <summary>Hours until a failed check is retried.</summary>
@@ -89,118 +95,45 @@ type
     function Info: TUpdateInfo;
   end;
 
-/// <summary>Compares two dotted versions numerically ('1.2.10' > '1.2.9'); a missing
-/// part counts as 0. Result &lt; 0, 0 or &gt; 0.</summary>
-function CompareAppVersions(const A, B: string): Integer;
-/// <summary>A version as we accept it from the manifest: 1 to 4 numeric parts.</summary>
-function IsValidAppVersion(const AVersion: string): Boolean;
-/// <summary>Reads {"version": "x.y.z"}; False when it is not that shape.</summary>
-function ParseVersionManifest(const AJson: string; out AVersion: string): Boolean;
-/// <summary>Is a check due? Never checked, the interval passed, or the clock went back.</summary>
-function UpdateCheckDue(ALastUtc, ANowUtc: TDateTime): Boolean;
+/// <summary>The GitHub repository whose releases are checked.</summary>
+function UpdateRepo: TGitHubRepo;
+/// <summary>The version.json asset of the latest release (written by deploy\docker\build.ps1 as
+/// {"version": "x.y.z"}; every release carries it).</summary>
+function UpdateManifestUrl: string;
 
 implementation
 
 uses
   // RTL
-  System.JSON,
   System.DateUtils,
+  // mvrCommon
+  mvr.Core.Version,
   // own units
   IPTV.Core.Utils;
 
 const
-  cManifestVersionField = 'version';
-  cVersionSeparator = '.';
-  cMaxVersionParts = 4;
-  cMaxVersionPartLength = 6;
+  cHttpsScheme = 'https://';
   // the thread re-checks at least this often (and wakes at once on Terminate/SetEnabled)
   cWakeSliceMs = 60000;
   cAutoReset = False;
   cInitiallyNonSignaled = False;
   cCreateSuspended = False;
 
-{ helpers }
-
-function IsValidAppVersion(const AVersion: string): Boolean;
-var
-  lParts: TArray<string>;
-  lPart: string;
-  lChar: Char;
+function UpdateRepo: TGitHubRepo;
 begin
-  Result := False;
-  if AVersion = '' then
-    Exit;
-  lParts := AVersion.Split([cVersionSeparator]);
-  if Length(lParts) > cMaxVersionParts then
-    Exit;
-  for lPart in lParts do
-  begin
-    if (lPart = '') or (Length(lPart) > cMaxVersionPartLength) then
-      Exit;
-    for lChar in lPart do
-      if not CharInSet(lChar, ['0'..'9']) then
-        Exit;
-  end;
-  Result := True;
+  Result := TGitHubRepo.Create(cUpdateRepoOwner, cUpdateRepoName);
 end;
 
-function CompareAppVersions(const A, B: string): Integer;
-var
-  lA, lB: TArray<string>;
-  i, lCount, lValueA, lValueB: Integer;
+function UpdateManifestUrl: string;
 begin
-  lA := A.Split([cVersionSeparator]);
-  lB := B.Split([cVersionSeparator]);
-  lCount := Length(lA);
-  if Length(lB) > lCount then
-    lCount := Length(lB);
-  for i := 0 to lCount - 1 do
-  begin
-    lValueA := 0;
-    lValueB := 0;
-    if i <= High(lA) then
-      lValueA := StrToIntDef(lA[i], 0);
-    if i <= High(lB) then
-      lValueB := StrToIntDef(lB[i], 0);
-    if lValueA <> lValueB then
-      Exit(lValueA - lValueB);
-  end;
-  Result := 0;
-end;
-
-function ParseVersionManifest(const AJson: string; out AVersion: string): Boolean;
-var
-  lValue, lField: TJSONValue;
-begin
-  AVersion := '';
-  Result := False;
-  lValue := TJSONObject.ParseJSONValue(AJson.Trim);
-  try
-    if not (lValue is TJSONObject) then
-      Exit;
-    lField := TJSONObject(lValue).GetValue(cManifestVersionField);
-    if not (lField is TJSONString) then
-      Exit;
-    AVersion := TJSONString(lField).Value.Trim;
-    Result := IsValidAppVersion(AVersion);
-    if not Result then
-      AVersion := '';
-  finally
-    FreeAndNil(lValue);
-  end;
-end;
-
-function UpdateCheckDue(ALastUtc, ANowUtc: TDateTime): Boolean;
-begin
-  Result := (ALastUtc <= 0) or (ANowUtc < ALastUtc) or
-    (HoursBetween(ANowUtc, ALastUtc) >= cUpdateCheckIntervalHours);
+  Result := cHttpsScheme + TUpdateCheck.scGitHubHost + UpdateRepo.VersionAssetPath;
 end;
 
 { TUpdateInfo }
 
 function TUpdateInfo.Available: Boolean;
 begin
-  Result := Enabled and (Latest <> '') and (CompareAppVersions(Latest, Current) > 0);
+  Result := Enabled and TAppVersion.IsNewer(Latest, Current);
 end;
 
 function TUpdateInfo.ReleaseUrl: string;
@@ -208,7 +141,7 @@ begin
   if Latest = '' then
     Result := ''
   else
-    Result := cUpdateReleaseTagUrl + Latest;
+    Result := UpdateRepo.ReleaseTagUrl(Latest);
 end;
 
 { TUpdateChecker }
@@ -289,7 +222,7 @@ begin
   except
     Exit; // a failing store: run from memory
   end;
-  if not IsValidAppVersion(lLatest) then
+  if not TAppVersion.IsVersion(lLatest) then
     lLatest := '';
   TMonitor.Enter(FLock);
   try
@@ -307,19 +240,22 @@ var
 begin
   lInfo := Info;
   lNow := NowUtc;
-  Result := lInfo.Enabled and UpdateCheckDue(lInfo.CheckedUtc, lNow) and (lNow >= FNextTryUtc);
+  Result := lInfo.Enabled and TUpdateCheck.IsDue(lInfo.CheckedUtc, lNow, cUpdateCheckIntervalHours) and
+    (lNow >= FNextTryUtc);
 end;
 
 procedure TUpdateChecker.CheckNow;
 var
   lText, lVersion, lPrevious: string;
+  lRelease: TReleaseInfo;
   lNow: TDateTime;
 begin
   lNow := NowUtc;
   try
-    lText := FFetch(cUpdateManifestUrl);
-    if not ParseVersionManifest(lText, lVersion) then
+    lText := FFetch(UpdateManifestUrl);
+    if not TUpdateCheck.ParseRelease(lText, UpdateRepo, lRelease) then
       raise Exception.Create('version.json has an unexpected format');
+    lVersion := lRelease.Version;
   except
     on E: Exception do
     begin
@@ -355,9 +291,9 @@ begin
     except
       // not persisted: the next start simply checks again
     end;
-  if (lVersion <> lPrevious) and (CompareAppVersions(lVersion, FInfo.Current) > 0) then
-    DoLog(Format('Update available: version %s (running %s) - %s%s',
-      [lVersion, FInfo.Current, cUpdateReleaseTagUrl, lVersion]));
+  if (lVersion <> lPrevious) and TAppVersion.IsNewer(lVersion, FInfo.Current) then
+    DoLog(Format('Update available: version %s (running %s) - %s',
+      [lVersion, FInfo.Current, UpdateRepo.ReleaseTagUrl(lVersion)]));
 end;
 
 procedure TUpdateChecker.Execute;

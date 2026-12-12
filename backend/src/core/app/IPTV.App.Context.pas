@@ -12,6 +12,8 @@ interface
 uses
   // RTL
   System.SysUtils,
+  // mvrCommon
+  mvr.Core.LogRing,
   // Own units
   IPTV.App.Config,
   IPTV.Storage.Intf,
@@ -27,31 +29,6 @@ const
   cLogRingCapacity = 2000;
 
 type
-  /// One captured log line (for the web app's Log tab).
-  TLogLine = record
-    Seq: Int64;          // 1, 2, 3 ... (never reused within a run)
-    TimeUtc: TDateTime;
-    Text: string;
-  end;
-
-  /// The last N log lines in memory (a ring buffer - nothing written to disk), so
-  /// the admin can read the log in the web app instead of `docker logs`.
-  TLogRing = class
-  private
-    FLock: TObject;
-    FLines: TArray<TLogLine>;
-    FCount: Integer;
-    FNextSeq: Int64;
-  public
-    /// Creates a ring of ACapacity lines (at least cLogRingMinCapacity).
-    constructor Create(ACapacity: Integer = cLogRingCapacity);
-    destructor Destroy; override;
-    /// Appends a line (thread-safe), overwriting the oldest when full.
-    procedure Add(const AText: string);
-    /// Lines with Seq > ASince, oldest first (at most the buffer).
-    function Since(ASince: Int64): TArray<TLogLine>;
-  end;
-
   /// Composition root: owns store, ingest, scheduler and HTTP server; published as App.
   TAppContext = class
   private
@@ -188,6 +165,8 @@ uses
   System.Generics.Collections,
   System.Diagnostics,
   System.Hash,
+  // mvrCommon
+  mvr.Core.Log,
   // Own units
   IPTV.Storage.SQLite,
   IPTV.Storage.Locking,
@@ -203,7 +182,6 @@ const
   cPublicUrlPlaceholder = 'your-unraid-host';
 
   // smallest log ring a caller may ask for
-  cLogRingMinCapacity = 10;
 
   // TSQLiteStore AUseWal argument (separateReadConnection mode)
   cUseWal = True;
@@ -222,64 +200,6 @@ const
   cUpdateStartDelayMs = 120000;
   cUpdateReadTimeoutMs = 15000;
   cUpdateUserAgent = 'IPTVGateway/';
-
-{ TLogRing }
-
-constructor TLogRing.Create(ACapacity: Integer);
-begin
-  inherited Create;
-  FLock := TObject.Create;
-  if ACapacity < cLogRingMinCapacity then
-    ACapacity := cLogRingMinCapacity;
-  SetLength(FLines, ACapacity);
-end;
-
-destructor TLogRing.Destroy;
-begin
-  FreeAndNil(FLock);
-  inherited;
-end;
-
-procedure TLogRing.Add(const AText: string);
-var
-  lLine: TLogLine;
-begin
-  TMonitor.Enter(FLock);
-  try
-    Inc(FNextSeq);
-    lLine.Seq := FNextSeq;
-    lLine.TimeUtc := NowUtc;
-    lLine.Text := AText;
-    FLines[(FNextSeq - 1) mod Length(FLines)] := lLine;
-    if FCount < Length(FLines) then
-      Inc(FCount);
-  finally
-    TMonitor.Exit(FLock);
-  end;
-end;
-
-function TLogRing.Since(ASince: Int64): TArray<TLogLine>;
-var
-  lFirst, lSeq: Int64;
-begin
-  Result := nil;
-  TMonitor.Enter(FLock);
-  try
-    // a client ahead of us = we restarted (numbering began again): send everything
-    if ASince > FNextSeq then
-      ASince := 0;
-    lFirst := FNextSeq - FCount + 1; // oldest seq still in the buffer
-    if ASince + 1 > lFirst then
-      lFirst := ASince + 1;
-    if lFirst > FNextSeq then
-      Exit;
-    SetLength(Result, FNextSeq - lFirst + 1);
-    for lSeq := lFirst to FNextSeq do
-      Result[lSeq - lFirst] := FLines[(lSeq - 1) mod Length(FLines)];
-  finally
-    TMonitor.Exit(FLock);
-  end;
-end;
 
 const
   STATE_PLEX_RESCAN = 'plex_rescan_utc';
@@ -300,7 +220,7 @@ begin
     procedure(const AMsg: string)
     begin
       if LogRing <> nil then
-        LogRing.Add(AMsg);
+        LogRing.Add(TLogLevel.Info, AMsg);
       if Assigned(FHostLog) then
         FHostLog(AMsg);
     end;

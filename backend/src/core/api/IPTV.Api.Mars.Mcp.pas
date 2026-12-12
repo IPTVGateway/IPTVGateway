@@ -100,6 +100,8 @@ uses
   System.Generics.Collections,
   // third-party
   MARS.Core.Registry,
+  // mvrCommon
+  mvr.Core.LogRing,
   // own units
   IPTV.Model.Types,
   IPTV.Model.Source,
@@ -694,9 +696,9 @@ end;
 
 function TGatewayMcpResource.GetLog(AOnlyProblems: Boolean; ALines: Integer): TJSONObject;
 var
-  lLines: TArray<TLogLine>;
+  lLines: TArray<TLogRingLine>;
   lMax, lFirst, i: Integer;
-  lPicked: TList<TLogLine>;
+  lPicked: TList<TLogRingLine>;
   lArray: TJSONArray;
   lEntry: TJSONObject;
 begin
@@ -708,7 +710,7 @@ begin
     if LogRing = nil then
       Exit;
     lLines := LogRing.Since(0);
-    lPicked := TList<TLogLine>.Create;
+    lPicked := TList<TLogRingLine>.Create;
     try
       // newest first while picking, then oldest first in the answer
       for i := High(lLines) downto 0 do

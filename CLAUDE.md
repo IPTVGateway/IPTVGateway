@@ -573,7 +573,7 @@ Pure helpers live in `IPTV.Api.Security` (tests `Test.Security`) and, for the re
 ## Log tab (1.2.34)
 
 `TAppContext` wraps the host's log proc: every line also goes to the global
-`LogRing` (`TLogRing`, last 2000 lines in memory, nothing on disk). `GET /api/logs?since=<seq>`
+`LogRing` (`TLogRing` of `mvr.Core.LogRing`, last 2000 lines in memory, nothing on disk). `GET /api/logs?since=<seq>`
 (admin auth, works even when App failed to start) returns newer lines; the web
 app's Log tab polls it every 3 s (pause, text filter, "only problems", download).
 A client cursor ahead of the server (= service restarted) gets everything again.

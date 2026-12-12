@@ -301,6 +301,7 @@ uses
   MARS.Core.Exceptions,
   // mvrCommon
   mvr.Core.Crypto,
+  mvr.Core.LogRing,
   // own units
   IPTV.Model.Types,
   IPTV.Model.Source,
@@ -1694,8 +1695,8 @@ end;
 function TAdminResource.GetLogs(ASince: string): TJSONObject;
 var
   lPw: string;
-  lLines: TArray<TLogLine>;
-  lLine: TLogLine;
+  lLines: TArray<TLogRingLine>;
+  lLine: TLogRingLine;
   lArr: TJSONArray;
   lEntry: TJSONObject;
   lLast: Int64;
@@ -1713,6 +1714,9 @@ begin
   lLast := StrToInt64Def(ASince, 0);
   if LogRing <> nil then
   begin
+    // a client ahead of us = the service restarted (numbering began again): send everything
+    if lLast > LogRing.LastSeq then
+      lLast := 0;
     lLines := LogRing.Since(lLast);
     for lLine in lLines do
     begin

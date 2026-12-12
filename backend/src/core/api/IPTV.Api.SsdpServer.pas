@@ -56,6 +56,8 @@ implementation
 uses
   // RTL
   System.SysUtils,
+  // mvrCommon
+  mvr.Core.Url,
   // own units
   IPTV.Api.Security;
 
@@ -130,7 +132,7 @@ var
 begin
   // SSDP is a LAN protocol: a probe from a public address (a spoofed source on an
   // exposed UDP 1900) would turn us into a reflection/amplification source - ignored
-  if not IsPrivateAddress(ABinding.PeerIP) then
+  if not TUrl.IsPrivateAddress(ABinding.PeerIP) then
     Exit;
   // before: every probe got "ST: upnp:rootdevice", whatever was searched for - a
   // client asking for another type (or ssdp:all) saw a mismatched answer

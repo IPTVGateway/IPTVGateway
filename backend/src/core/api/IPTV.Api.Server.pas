@@ -26,7 +26,9 @@ uses
   IPTV.App.Config,
   IPTV.Ingest.Service,
   IPTV.Api.ProxyServer,
-  IPTV.Api.SsdpServer;
+  IPTV.Api.SsdpServer,
+  // mvrCommon
+  mvr.Core.Crypto;
 
 type
   /// The HTTP front end: MARS engine + Indy listener (admin API, Xtream portal,
@@ -505,7 +507,7 @@ begin
     Exit(False);
   if SameText(AFirstSeg, cApiRoot) then
     Result := (AStatus <= cHttpStatusSuccessMax) and (AAdminPassword <> '') and
-      IsSamePassword(ARequest.GetHeaderParamValue(cAdminPasswordHeader), AAdminPassword)
+      TCrypto.IsSameText(ARequest.GetHeaderParamValue(cAdminPasswordHeader), AAdminPassword)
   else if SameText(AFirstSeg, cMcpRoot) then
     Result := (AStatus <= cHttpStatusSuccessMax) and (App <> nil) and
       IsMcpAuthorized(ARequest.GetHeaderParamValue(cHeaderAuthorization), App.Config.McpToken)
@@ -747,7 +749,7 @@ begin
            not (AURL.HasPathTokens(cApiSegIndex + 1) and SameText(AURL.PathTokens[cApiSegIndex], cApiHealthSeg)) then
         begin
           lSent := ARequest.GetHeaderParamValue(cAdminPasswordHeader);
-          if not IsSamePassword(lSent, lPassword) and
+          if not TCrypto.IsSameText(lSent, lPassword) and
              not (SameText(ARequest.Method, cMethodGet) and
                   GDownloadTokens.IsValid(ARequest.GetQueryParamValue(cDownloadTokenQuery), ARequest.GetRawPath)) then
           begin

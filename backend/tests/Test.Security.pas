@@ -85,6 +85,8 @@ uses
   System.RegularExpressions,
   // mvrCommon
   mvr.Core.AuthThrottle,
+  mvr.Core.Crypto,
+  mvr.Core.Url,
   // own units
   IPTV.Model.Source,
   IPTV.Model.CustomList,
@@ -104,28 +106,28 @@ const
 
 procedure TSecurityTests.PrivateAddresses;
 begin
-  Assert.IsTrue(IsPrivateAddress('127.0.0.1'), 'loopback');
-  Assert.IsTrue(IsPrivateAddress('10.1.2.3'), '10/8');
-  Assert.IsTrue(IsPrivateAddress('172.16.0.1'), '172.16/12 low');
-  Assert.IsTrue(IsPrivateAddress('172.31.255.255'), '172.16/12 high');
-  Assert.IsFalse(IsPrivateAddress('172.32.0.1'), 'just outside 172.16/12');
-  Assert.IsTrue(IsPrivateAddress('192.168.1.1'), '192.168/16');
-  Assert.IsTrue(IsPrivateAddress('169.254.10.1'), 'link-local');
-  Assert.IsFalse(IsPrivateAddress('8.8.8.8'), 'public');
-  Assert.IsFalse(IsPrivateAddress('203.0.113.5'), 'public (doc range)');
-  Assert.IsTrue(IsPrivateAddress('::1'), 'IPv6 loopback');
-  Assert.IsTrue(IsPrivateAddress('[::1]'), 'bracketed');
-  Assert.IsTrue(IsPrivateAddress('fe80::1%eth0'), 'IPv6 link-local with zone');
-  Assert.IsTrue(IsPrivateAddress('fd12:3456::1'), 'ULA fd');
-  Assert.IsTrue(IsPrivateAddress('fc00::1'), 'ULA fc');
-  Assert.IsFalse(IsPrivateAddress('2001:db8::1'), 'public IPv6');
-  Assert.IsTrue(IsPrivateAddress('::ffff:192.168.1.5'), 'mapped private');
-  Assert.IsFalse(IsPrivateAddress('::ffff:8.8.8.8'), 'mapped public');
-  Assert.IsTrue(IsPrivateAddress('::FFFF:c0a8:0105'), 'mapped private, hex form');
-  Assert.IsFalse(IsPrivateAddress('256.1.1.1'), 'not an address');
-  Assert.IsFalse(IsPrivateAddress('nas.lan'), 'a name is not an address');
-  Assert.IsFalse(IsPrivateAddress(''), 'empty');
-  Assert.IsFalse(IsPrivateAddress('1:2:3:4:5:6:7:8:9'), 'too many IPv6 groups');
+  Assert.IsTrue(TUrl.IsPrivateAddress('127.0.0.1'), 'loopback');
+  Assert.IsTrue(TUrl.IsPrivateAddress('10.1.2.3'), '10/8');
+  Assert.IsTrue(TUrl.IsPrivateAddress('172.16.0.1'), '172.16/12 low');
+  Assert.IsTrue(TUrl.IsPrivateAddress('172.31.255.255'), '172.16/12 high');
+  Assert.IsFalse(TUrl.IsPrivateAddress('172.32.0.1'), 'just outside 172.16/12');
+  Assert.IsTrue(TUrl.IsPrivateAddress('192.168.1.1'), '192.168/16');
+  Assert.IsTrue(TUrl.IsPrivateAddress('169.254.10.1'), 'link-local');
+  Assert.IsFalse(TUrl.IsPrivateAddress('8.8.8.8'), 'public');
+  Assert.IsFalse(TUrl.IsPrivateAddress('203.0.113.5'), 'public (doc range)');
+  Assert.IsTrue(TUrl.IsPrivateAddress('::1'), 'IPv6 loopback');
+  Assert.IsTrue(TUrl.IsPrivateAddress('[::1]'), 'bracketed');
+  Assert.IsTrue(TUrl.IsPrivateAddress('fe80::1%eth0'), 'IPv6 link-local with zone');
+  Assert.IsTrue(TUrl.IsPrivateAddress('fd12:3456::1'), 'ULA fd');
+  Assert.IsTrue(TUrl.IsPrivateAddress('fc00::1'), 'ULA fc');
+  Assert.IsFalse(TUrl.IsPrivateAddress('2001:db8::1'), 'public IPv6');
+  Assert.IsTrue(TUrl.IsPrivateAddress('::ffff:192.168.1.5'), 'mapped private');
+  Assert.IsFalse(TUrl.IsPrivateAddress('::ffff:8.8.8.8'), 'mapped public');
+  Assert.IsTrue(TUrl.IsPrivateAddress('::FFFF:c0a8:0105'), 'mapped private, hex form');
+  Assert.IsFalse(TUrl.IsPrivateAddress('256.1.1.1'), 'not an address');
+  Assert.IsFalse(TUrl.IsPrivateAddress('nas.lan'), 'a name is not an address');
+  Assert.IsFalse(TUrl.IsPrivateAddress(''), 'empty');
+  Assert.IsFalse(TUrl.IsPrivateAddress('1:2:3:4:5:6:7:8:9'), 'too many IPv6 groups');
 end;
 
 procedure TSecurityTests.MediaClientsDefaultToLan;
@@ -262,13 +264,13 @@ var
   lToken: string;
   i: Integer;
 begin
-  Assert.AreEqual(16, Length(SecureRandomBytes(16)), 'byte count');
-  Assert.AreEqual(0, Length(SecureRandomBytes(0)), 'none');
+  Assert.AreEqual(16, Length(TCrypto.SecureRandomBytes(16)), 'byte count');
+  Assert.AreEqual(0, Length(TCrypto.SecureRandomBytes(0)), 'none');
   lSeen := TDictionary<string, Boolean>.Create;
   try
     for i := 1 to cRounds do
     begin
-      lToken := SecureRandomHex;
+      lToken := TCrypto.SecureRandomHex(cTokenRandomBytes);
       Assert.AreEqual(cTokenRandomBytes * 2, Length(lToken), 'hex length');
       Assert.IsTrue(TRegEx.IsMatch(lToken, '^[0-9a-f]+$'), 'lower-case hex');
       Assert.IsFalse(lSeen.ContainsKey(lToken), 'unique');
@@ -281,22 +283,22 @@ end;
 
 procedure TSecurityTests.Ipv4LeadingZeros;
 begin
-  Assert.IsFalse(IsIpLiteral('0177.0.0.1'), '0177 = 127 in octal');
-  Assert.IsFalse(IsIpLiteral('10.010.0.1'), '010 = 8 in octal');
-  Assert.IsFalse(IsPrivateAddress('010.0.0.1'), 'no address, so not private');
-  Assert.IsTrue(IsIpLiteral('10.0.0.1'), 'a single 0 is fine');
-  Assert.IsTrue(IsIpLiteral('100.64.0.0'), 'plain decimal');
+  Assert.IsFalse(TUrl.IsIpLiteral('0177.0.0.1'), '0177 = 127 in octal');
+  Assert.IsFalse(TUrl.IsIpLiteral('10.010.0.1'), '010 = 8 in octal');
+  Assert.IsFalse(TUrl.IsPrivateAddress('010.0.0.1'), 'no address, so not private');
+  Assert.IsTrue(TUrl.IsIpLiteral('10.0.0.1'), 'a single 0 is fine');
+  Assert.IsTrue(TUrl.IsIpLiteral('100.64.0.0'), 'plain decimal');
   Assert.IsFalse(IsAllowedAdminHost('0177.0.0.1.evil.com', '', []), 'a name, not a literal');
 end;
 
 procedure TSecurityTests.CgnatIsPrivate;
 begin
-  Assert.IsTrue(IsPrivateAddress('100.64.0.1'), 'CGNAT low');
-  Assert.IsTrue(IsPrivateAddress('100.101.102.103'), 'Tailscale address');
-  Assert.IsTrue(IsPrivateAddress('100.127.255.255'), 'CGNAT high');
-  Assert.IsFalse(IsPrivateAddress('100.128.0.1'), 'just above /10');
-  Assert.IsFalse(IsPrivateAddress('100.63.255.255'), 'just below /10');
-  Assert.IsTrue(IsPrivateAddress('::ffff:100.100.1.1'), 'mapped CGNAT');
+  Assert.IsTrue(TUrl.IsPrivateAddress('100.64.0.1'), 'CGNAT low');
+  Assert.IsTrue(TUrl.IsPrivateAddress('100.101.102.103'), 'Tailscale address');
+  Assert.IsTrue(TUrl.IsPrivateAddress('100.127.255.255'), 'CGNAT high');
+  Assert.IsFalse(TUrl.IsPrivateAddress('100.128.0.1'), 'just above /10');
+  Assert.IsFalse(TUrl.IsPrivateAddress('100.63.255.255'), 'just below /10');
+  Assert.IsTrue(TUrl.IsPrivateAddress('::ffff:100.100.1.1'), 'mapped CGNAT');
   Assert.IsTrue(IsMediaClientPermitted('100.100.1.1', []), 'Tailscale client on the Plex surfaces');
 end;
 

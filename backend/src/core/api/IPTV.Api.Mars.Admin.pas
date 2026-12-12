@@ -299,6 +299,8 @@ uses
   // third-party
   MARS.Core.Registry,
   MARS.Core.Exceptions,
+  // mvrCommon
+  mvr.Core.Crypto,
   // own units
   IPTV.Model.Types,
   IPTV.Model.Source,
@@ -419,7 +421,7 @@ begin
   lPw := App.Config.AdminPassword;
   if (lPw = '') or FTokenAuthed then
     Exit;
-  if IsSamePassword(Request.GetHeaderParamValue(cAdminPasswordHeader), lPw) then
+  if TCrypto.IsSameText(Request.GetHeaderParamValue(cAdminPasswordHeader), lPw) then
     Exit;
   // a download link: a token (60 s, for this one path) instead of the password, which
   // used to travel as ?pw= and end up in browser history and proxy logs
@@ -1606,7 +1608,7 @@ begin
   RequireApp;
   App.BeginConfigChange;
   try
-    lToken := SecureRandomHex(cMcpTokenBytes);
+    lToken := TCrypto.SecureRandomHex(cMcpTokenBytes);
     App.SetMcpSettings(App.Config.McpEnabled, lToken);
   finally
     App.EndConfigChange;
@@ -1704,7 +1706,7 @@ begin
   if App <> nil then
     lPw := App.Config.AdminPassword;
   // header only (the web app's Log tab sends it; a ?pw= would end up in URLs)
-  if (lPw <> '') and not IsSamePassword(Request.GetHeaderParamValue(cAdminPasswordHeader), lPw) then
+  if (lPw <> '') and not TCrypto.IsSameText(Request.GetHeaderParamValue(cAdminPasswordHeader), lPw) then
     raise EMARSHttpException.Create('Unauthorized', cHttpUnauthorized);
   Result := TJSONObject.Create;
   lArr := TJSONArray.Create;

@@ -459,7 +459,7 @@ search_catalog, get_new_counts, list_bouquets, get_bouquet, get_epg, whats_on, g
 Results are JSON objects (structuredContent) built here, never via the admin serializers:
 **no provider URLs (they carry the login), passwords, box logins or tokens** in any result.
 - Config: `mcpEnabled` (default false) + `mcpToken` (write-only like `plexToken`; GET gives ''
-  + `hasMcpToken`; made only by `POST /api/mcp/token` = `SecureRandomHex(32)`, removed with
+  + `hasMcpToken`; made only by `POST /api/mcp/token` = `TCrypto.SecureRandomHex(32)`, removed with
   `clearMcpToken: true`; the settings export/import carry both). `TAppContext.SetMcpSettings`.
 - Access (`IPTV.Api.Server` BeforeHandleRequest, before MARS parses the body): off or no
   token -> 404; an `Origin` header must pass the admin Host rule (no host / "null" -> 403);

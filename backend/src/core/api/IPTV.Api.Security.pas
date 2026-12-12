@@ -1,16 +1,14 @@
 unit IPTV.Api.Security;
 
 { Pure, testable security helpers of the HTTP surfaces (no MARS, no Indy):
-  - address classification (private / loopback / link-local / CGNAT, IPv4 + IPv6 incl.
-    the ::ffff:-mapped form) for the LAN-only default rules and the relay's redirect
-    guard;
+  - the LAN-only default rules and the relay's redirect guard, on the address
+    classification of mvr.Core.Url (TUrl.IsPrivateAddress / IsIpLiteral);
   - the Host-header rule against DNS rebinding (admin API without an admin password,
     login-free box and Plex/HDHomeRun surfaces);
   - the request-body cap checked before a body is read, and the JSON nesting-depth
     scan run before MARS parses a body;
   - short-lived download tokens (?dt=), each bound to the one path it was issued for,
     so download links never carry the admin password;
-  - a cross-platform CSPRNG (BCryptGenRandom / /dev/urandom) for tokens;
   - the startup warm-up token (its requests never count as failed logins). }
 
 interface
@@ -37,15 +35,6 @@ const
   cDownloadTokenLifetimeMs = 60000;
   /// <summary>Random bytes of a download / warm-up token (hex: twice as many chars).</summary>
   cTokenRandomBytes = 32;
-
-/// <summary>True for an IPv4 or IPv6 literal (brackets and a zone id allowed).</summary>
-function IsIpLiteral(const AHost: string): Boolean;
-
-/// <summary>True for loopback (127/8, ::1), private (10/8, 172.16/12, 192.168/16,
-/// fc00::/7), shared/CGNAT (100.64/10 - Tailscale), link-local (169.254/16, fe80::/10)
-/// and unspecified (0/8, ::) addresses, also as ::ffff:-mapped IPv4. False for public
-/// addresses and non-IP text (an IPv4 octet with a leading zero is not an address).</summary>
-function IsPrivateAddress(const AIp: string): Boolean;
 
 /// <summary>May this client use the login-free Plex/HDHomeRun endpoints? With an
 /// allow-list: only its entries (exact IPs or prefixes ending in '.'); without one:
@@ -110,13 +99,6 @@ function IsMcpAuthorized(const AAuthorization, AToken: string): Boolean;
 /// "nas.local:9000"), for the Host rule; '' for "null" or a value without scheme.</summary>
 function OriginHostHeader(const AOrigin: string): string;
 
-/// <summary>ACount bytes from the OS CSPRNG (BCryptGenRandom on Windows, /dev/urandom
-/// on POSIX). Raises when the OS source is unavailable.</summary>
-function SecureRandomBytes(ACount: Integer): TBytes;
-
-/// <summary>A lower-case hex token of AByteCount CSPRNG bytes (URL-safe).</summary>
-function SecureRandomHex(AByteCount: Integer = cTokenRandomBytes): string;
-
 /// <summary>May a download token be issued for APath? Only the bouquet export
 /// downloads: /api/lists/{id}/export.m3u, .../export.xmltv and .../export.zip.</summary>
 function IsDownloadTokenPath(const APath: string): Boolean;
@@ -176,56 +158,15 @@ implementation
 
 uses
   // RTL
-{$IFDEF MSWINDOWS}
-  Winapi.Windows,
-{$ENDIF}
   System.Classes,
   System.RegularExpressions,
+  // mvrCommon
+  mvr.Core.Crypto,
+  mvr.Core.Url,
   // own units
   IPTV.Core.Utils;
 
-{$IFDEF MSWINDOWS}
 const
-  cBCryptDll = 'bcrypt.dll';
-  cBCryptUseSystemPreferredRng = $00000002; // BCRYPT_USE_SYSTEM_PREFERRED_RNG
-  cStatusSuccess = 0;
-
-function BCryptGenRandom(AAlgorithm: Pointer; ABuffer: PByte; ABufferSize: ULONG;
-  AFlags: ULONG): LongInt; stdcall; external cBCryptDll name 'BCryptGenRandom';
-{$ENDIF}
-
-const
-  cIpv4Parts = 4;
-  cIpv4MaxOctet = 255;
-  cIpv4MaxDigits = 3;
-  cIpv6Words = 8;
-  cIpv6MaxHexDigits = 4;
-  cIpv6MappedWord = $FFFF;
-  cIpv6MappedIndex = 5;  // ::ffff:a.b.c.d = words 0..4 zero, word 5 = $FFFF
-  cIpv6UlaMask = $FE00;  // fc00::/7
-  cIpv6UlaPrefix = $FC00;
-  cIpv6LinkLocalMask = $FFC0; // fe80::/10
-  cIpv6LinkLocalPrefix = $FE80;
-  cIpv6LoopbackLast = 1;
-  cHexPrefix = '$';
-  cBitsPerByte = 8;
-  cByteMask = $FF;
-
-  // IPv4 ranges (first octet / second octet)
-  cOctetThisNet = 0;
-  cOctetPrivateA = 10;
-  cOctetLoopback = 127;
-  cOctetLinkLocalA = 169;
-  cOctetLinkLocalB = 254;
-  cOctetPrivateB = 172;
-  cOctetPrivateBMin = 16;
-  cOctetPrivateBMax = 31;
-  cOctetPrivateC = 192;
-  cOctetPrivateCB = 168;
-  cOctetSharedA = 100;      // 100.64.0.0/10 (RFC 6598 shared / CGNAT, Tailscale)
-  cOctetSharedMask = $C0;
-  cOctetSharedPrefix = 64;
-
   // host names
   cLocalhost = 'localhost';
   cLocalhostSuffix = '.localhost';
@@ -233,19 +174,10 @@ const
   // .myunraid.net = Unraid Connect
   cLocalSuffixes: array[0..8] of string = ('.local', '.lan', '.home.arpa', '.internal', '.box',
     '.home', '.localdomain', '.ts.net', '.myunraid.net');
-  cZoneSeparator = '%';
-  cWordSeparator = ':';
-  cCompressed = '::';
 
   // download tokens
   cMaxTokens = 1000;
   cDownloadPathPattern = '^/api/lists/[0-9]+/export\.(m3u|xmltv|zip)$';
-  cHexDigits = '0123456789abcdef';
-  cNibbleBits = 4;
-  cNibbleMask = $0F;
-{$IFDEF POSIX}
-  cUrandomPath = '/dev/urandom';
-{$ENDIF}
 
   // URIs
   cSchemeSeparator = '://';
@@ -253,6 +185,8 @@ const
   cFragmentMark = '#';
   cPathRoot = '/';
   cLoginPlaceholder = '-';
+  // host:port in a Host header (an IPv6 literal has more colons and comes in brackets)
+  cHostPortSeparator = ':';
   // scheme of an Authorization header carrying a bearer token (with its space)
   cBearerScheme = 'Bearer ';
 
@@ -264,191 +198,10 @@ const
   cJsonCloseArray = Ord(']');
   cJsonCloseObject = Ord('}');
 
-function TryParseIPv4(const AText: string; out AOctets: TBytes): Boolean;
-var
-  lParts: TArray<string>;
-  lValue: Integer;
-  i, j: Integer;
-begin
-  Result := False;
-  SetLength(AOctets, cIpv4Parts);
-  lParts := AText.Split(['.']);
-  if Length(lParts) <> cIpv4Parts then
-    Exit;
-  for i := 0 to cIpv4Parts - 1 do
-  begin
-    if (lParts[i] = '') or (Length(lParts[i]) > cIpv4MaxDigits) then
-      Exit;
-    // '010' / '0177': inet_aton (WinSock, glibc) reads a leading zero as octal - so it
-    // is no address here, else a guard and the socket would disagree on its meaning
-    if (Length(lParts[i]) > 1) and (lParts[i][1] = '0') then
-      Exit;
-    for j := 1 to Length(lParts[i]) do
-      if not CharInSet(lParts[i][j], ['0'..'9']) then
-        Exit;
-    lValue := StrToInt(lParts[i]);
-    if lValue > cIpv4MaxOctet then
-      Exit;
-    AOctets[i] := Byte(lValue);
-  end;
-  Result := True;
-end;
-
-// the 16-bit words of one ':'-separated run ('' = none); a trailing a.b.c.d is two words
-function TryParseIPv6Run(const ARun: string; AAllowIpv4Tail: Boolean; out AWords: TArray<Word>): Boolean;
-var
-  lGroups: TArray<string>;
-  lOctets: TBytes;
-  lValue: Integer;
-  i, j: Integer;
-begin
-  Result := False;
-  AWords := nil;
-  if ARun = '' then
-    Exit(True);
-  lGroups := ARun.Split([cWordSeparator]);
-  for i := 0 to High(lGroups) do
-  begin
-    if AAllowIpv4Tail and (i = High(lGroups)) and lGroups[i].Contains('.') then
-    begin
-      if not TryParseIPv4(lGroups[i], lOctets) then
-        Exit;
-      AWords := AWords + [Word((lOctets[0] shl cBitsPerByte) or lOctets[1]),
-        Word((lOctets[2] shl cBitsPerByte) or lOctets[3])];
-      Continue;
-    end;
-    if (lGroups[i] = '') or (Length(lGroups[i]) > cIpv6MaxHexDigits) then
-      Exit;
-    for j := 1 to Length(lGroups[i]) do
-      if not CharInSet(lGroups[i][j], ['0'..'9', 'a'..'f', 'A'..'F']) then
-        Exit;
-    lValue := StrToInt(cHexPrefix + lGroups[i]);
-    AWords := AWords + [Word(lValue)];
-  end;
-  Result := True;
-end;
-
-function TryParseIPv6(const AText: string; out AWords: TArray<Word>): Boolean;
-var
-  lText: string;
-  lPos: Integer;
-  lHead, lTail: TArray<Word>;
-  i: Integer;
-begin
-  Result := False;
-  AWords := nil;
-  lText := AText;
-  lPos := lText.IndexOf(cZoneSeparator);
-  if lPos >= 0 then
-    lText := lText.Substring(0, lPos);
-  if not lText.Contains(cWordSeparator) then
-    Exit;
-  lPos := lText.IndexOf(cCompressed);
-  if lPos >= 0 then
-  begin
-    if lText.IndexOf(cCompressed, lPos + 1) >= 0 then
-      Exit; // '::' at most once
-    if not TryParseIPv6Run(lText.Substring(0, lPos), False, lHead) or
-       not TryParseIPv6Run(lText.Substring(lPos + Length(cCompressed)), True, lTail) then
-      Exit;
-    if Length(lHead) + Length(lTail) > cIpv6Words - 1 then
-      Exit;
-    SetLength(AWords, cIpv6Words);
-    for i := 0 to cIpv6Words - 1 do
-      AWords[i] := 0;
-    for i := 0 to High(lHead) do
-      AWords[i] := lHead[i];
-    for i := 0 to High(lTail) do
-      AWords[cIpv6Words - Length(lTail) + i] := lTail[i];
-  end
-  else
-  begin
-    if not TryParseIPv6Run(lText, True, AWords) or (Length(AWords) <> cIpv6Words) then
-      Exit;
-  end;
-  Result := True;
-end;
-
-// trimmed, without the [ ] of a bracketed IPv6 literal
-function StripBrackets(const AHost: string): string;
-begin
-  Result := AHost.Trim;
-  if Result.StartsWith('[') and Result.EndsWith(']') then
-    Result := Result.Substring(1, Length(Result) - 2);
-end;
-
-function IsIpLiteral(const AHost: string): Boolean;
-var
-  lOctets: TBytes;
-  lWords: TArray<Word>;
-  lHost: string;
-begin
-  lHost := StripBrackets(AHost);
-  Result := TryParseIPv4(lHost, lOctets) or TryParseIPv6(lHost, lWords);
-end;
-
-function IsPrivateIPv4(const AOctets: TBytes): Boolean;
-begin
-  Result := (AOctets[0] = cOctetThisNet) or (AOctets[0] = cOctetPrivateA) or
-    (AOctets[0] = cOctetLoopback) or
-    ((AOctets[0] = cOctetLinkLocalA) and (AOctets[1] = cOctetLinkLocalB)) or
-    ((AOctets[0] = cOctetPrivateB) and (AOctets[1] >= cOctetPrivateBMin) and
-     (AOctets[1] <= cOctetPrivateBMax)) or
-    ((AOctets[0] = cOctetPrivateC) and (AOctets[1] = cOctetPrivateCB)) or
-    ((AOctets[0] = cOctetSharedA) and ((AOctets[1] and cOctetSharedMask) = cOctetSharedPrefix));
-end;
-
-// is AWords an ::ffff:a.b.c.d address? AOctets = its IPv4 part
-function TryMappedIPv4(const AWords: TArray<Word>; out AOctets: TBytes): Boolean;
-var
-  i: Integer;
-begin
-  Result := False;
-  for i := 0 to cIpv6MappedIndex - 1 do
-    if AWords[i] <> 0 then
-      Exit;
-  if AWords[cIpv6MappedIndex] <> cIpv6MappedWord then
-    Exit;
-  SetLength(AOctets, cIpv4Parts);
-  AOctets[0] := Byte(AWords[6] shr cBitsPerByte);
-  AOctets[1] := Byte(AWords[6] and cByteMask);
-  AOctets[2] := Byte(AWords[7] shr cBitsPerByte);
-  AOctets[3] := Byte(AWords[7] and cByteMask);
-  Result := True;
-end;
-
-function IsPrivateAddress(const AIp: string): Boolean;
-var
-  lHost: string;
-  lOctets: TBytes;
-  lWords: TArray<Word>;
-  lZeroHead: Boolean;
-  i: Integer;
-begin
-  lHost := StripBrackets(AIp);
-  if TryParseIPv4(lHost, lOctets) then
-    Exit(IsPrivateIPv4(lOctets));
-  if not TryParseIPv6(lHost, lWords) then
-    Exit(False);
-  // ::ffff:a.b.c.d - an IPv4 client seen through an IPv6 socket
-  if TryMappedIPv4(lWords, lOctets) then
-    Exit(IsPrivateIPv4(lOctets));
-  lZeroHead := True;
-  for i := 0 to cIpv6MappedIndex - 1 do
-    if lWords[i] <> 0 then
-      lZeroHead := False;
-  // :: (unspecified) and ::1 (loopback)
-  if lZeroHead and (lWords[cIpv6MappedIndex] = 0) and (lWords[6] = 0) and
-     ((lWords[7] = 0) or (lWords[7] = cIpv6LoopbackLast)) then
-    Exit(True);
-  Result := ((lWords[0] and cIpv6UlaMask) = cIpv6UlaPrefix) or
-    ((lWords[0] and cIpv6LinkLocalMask) = cIpv6LinkLocalPrefix);
-end;
-
 function IsMediaClientPermitted(const AClientIp: string; const AAllowed: TArray<string>): Boolean;
 begin
   if Length(AAllowed) = 0 then
-    Result := IsPrivateAddress(AClientIp)
+    Result := TUrl.IsPrivateAddress(AClientIp)
   else
     Result := IsClientInList(AClientIp, AAllowed);
 end;
@@ -464,8 +217,8 @@ begin
     if lPos > 0 then
       Result := Result.Substring(1, lPos - 1);
   end
-  else if Result.CountChar(cWordSeparator) = 1 then
-    Result := Result.Substring(0, Result.IndexOf(cWordSeparator));
+  else if Result.CountChar(cHostPortSeparator) = 1 then
+    Result := Result.Substring(0, Result.IndexOf(cHostPortSeparator));
   while Result.EndsWith('.') do
     Result := Result.Substring(0, Length(Result) - 1);
 end;
@@ -476,7 +229,7 @@ var
   lHost, lSuffix, lEntry: string;
 begin
   lHost := HostHeaderName(AHostHeader);
-  if (lHost = '') or IsIpLiteral(lHost) then
+  if (lHost = '') or TUrl.IsIpLiteral(lHost) then
     Exit(True);
   if (lHost = cLocalhost) or lHost.EndsWith(cLocalhostSuffix) then
     Exit(True);
@@ -509,19 +262,19 @@ function HostIsInternal(const AHost: string; const AResolve: TFunc<string, strin
 var
   lHost, lIp: string;
 begin
-  lHost := HostHeaderName(StripBrackets(AHost));
+  lHost := HostHeaderName(TUrl.StripBrackets(AHost));
   if lHost = '' then
     Exit(False);
   if (lHost = cLocalhost) or lHost.EndsWith(cLocalhostSuffix) then
     Exit(True);
-  if IsIpLiteral(lHost) then
-    Exit(IsPrivateAddress(lHost));
+  if TUrl.IsIpLiteral(lHost) then
+    Exit(TUrl.IsPrivateAddress(lHost));
   Result := False;
   if not Assigned(AResolve) then
     Exit;
   try
     lIp := AResolve(lHost);
-    Result := (lIp <> '') and IsPrivateAddress(lIp);
+    Result := (lIp <> '') and TUrl.IsPrivateAddress(lIp);
   except
     Result := False; // no address: the request itself will fail
   end;
@@ -658,7 +411,7 @@ var
   lSent: string;
 begin
   lSent := BearerToken(AAuthorization);
-  Result := (AToken <> '') and (lSent <> '') and IsSamePassword(lSent, AToken);
+  Result := (AToken <> '') and (lSent <> '') and TCrypto.IsSameText(lSent, AToken);
 end;
 
 function OriginHostHeader(const AOrigin: string): string;
@@ -676,49 +429,6 @@ begin
   Result := Result.Trim;
 end;
 
-function SecureRandomBytes(ACount: Integer): TBytes;
-{$IFDEF POSIX}
-var
-  lStream: TFileStream;
-{$ENDIF}
-begin
-  SetLength(Result, ACount);
-  if ACount <= 0 then
-    Exit;
-{$IFDEF MSWINDOWS}
-  if BCryptGenRandom(nil, @Result[0], ULONG(ACount), cBCryptUseSystemPreferredRng) <> cStatusSuccess then
-    raise Exception.Create('BCryptGenRandom failed');
-{$ENDIF}
-{$IFDEF POSIX}
-  lStream := TFileStream.Create(cUrandomPath, fmOpenRead or fmShareDenyNone);
-  try
-    lStream.ReadBuffer(Result[0], ACount);
-  finally
-    FreeAndNil(lStream);
-  end;
-{$ENDIF}
-end;
-
-function SecureRandomHex(AByteCount: Integer): string;
-var
-  lBytes: TBytes;
-  lBuilder: TStringBuilder;
-  i: Integer;
-begin
-  lBytes := SecureRandomBytes(AByteCount);
-  lBuilder := TStringBuilder.Create(Length(lBytes) * 2);
-  try
-    for i := 0 to High(lBytes) do
-    begin
-      lBuilder.Append(cHexDigits.Chars[lBytes[i] shr cNibbleBits]);
-      lBuilder.Append(cHexDigits.Chars[lBytes[i] and cNibbleMask]);
-    end;
-    Result := lBuilder.ToString;
-  finally
-    FreeAndNil(lBuilder);
-  end;
-end;
-
 function IsDownloadTokenPath(const APath: string): Boolean;
 begin
   Result := TRegEx.IsMatch(APath, cDownloadPathPattern);
@@ -726,7 +436,7 @@ end;
 
 procedure NewWarmupToken;
 begin
-  GWarmToken := SecureRandomHex;
+  GWarmToken := TCrypto.SecureRandomHex(cTokenRandomBytes);
 end;
 
 function IsWarmupRequest(const AHeaderValue: string): Boolean;
@@ -734,7 +444,7 @@ var
   lToken: string;
 begin
   lToken := GWarmToken;
-  Result := (lToken <> '') and (AHeaderValue <> '') and IsSamePassword(AHeaderValue, lToken);
+  Result := (lToken <> '') and (AHeaderValue <> '') and TCrypto.IsSameText(AHeaderValue, lToken);
 end;
 
 { TDownloadTokens }
@@ -781,7 +491,7 @@ var
   lEntry: TTokenEntry;
 begin
   // CSPRNG, not GUIDs (on Linux TGUID.NewGuid is time-based, i.e. guessable)
-  Result := SecureRandomHex;
+  Result := TCrypto.SecureRandomHex(cTokenRandomBytes);
   lNowMs := TThread.GetTickCount64;
   lEntry.Path := PathWithoutQuery(APath);
   lEntry.ExpiryMs := lNowMs + FLifetimeMs;

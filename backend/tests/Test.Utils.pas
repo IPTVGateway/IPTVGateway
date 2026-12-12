@@ -126,6 +126,7 @@ uses
   System.NetEncoding,
   // mvrCommon
   mvr.Core.AuthThrottle,
+  mvr.Core.Crypto,
   // own units
   IPTV.Model.Types,
   IPTV.Model.Epg,
@@ -634,11 +635,11 @@ end;
 
 procedure TUtilsTests.SamePassword_ConstantTimeCompare;
 begin
-  Assert.IsTrue(IsSamePassword('s3cret', 's3cret'));
-  Assert.IsFalse(IsSamePassword('s3cre', 's3cret'));
-  Assert.IsFalse(IsSamePassword('s3cretX', 's3cret'));
-  Assert.IsFalse(IsSamePassword('', 's3cret'));
-  Assert.IsTrue(IsSamePassword('пароль', 'пароль'), 'unicode');
+  Assert.IsTrue(TCrypto.IsSameText('s3cret', 's3cret'));
+  Assert.IsFalse(TCrypto.IsSameText('s3cre', 's3cret'));
+  Assert.IsFalse(TCrypto.IsSameText('s3cretX', 's3cret'));
+  Assert.IsFalse(TCrypto.IsSameText('', 's3cret'));
+  Assert.IsTrue(TCrypto.IsSameText('пароль', 'пароль'), 'unicode');
 end;
 
 procedure TUtilsTests.UrlPathSafe_EscapesOnlyPathBreakers;

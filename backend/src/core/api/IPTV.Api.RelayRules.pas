@@ -96,6 +96,8 @@ function IsConfiguredInternalHost(const AUpstreamHost: string; const AConfigured
 implementation
 
 uses
+  // mvrCommon
+  mvr.Core.Url,
   // own units
   IPTV.Core.Utils,
   IPTV.Output.Builder,
@@ -185,7 +187,7 @@ var
 begin
   if AHost = '' then
     Exit(False);
-  if IsIpLiteral(AHost) then
+  if TUrl.IsIpLiteral(AHost) then
     Exit(True);
   for lChar in AHost do
     if not CharInSet(lChar, cHostChars) then
@@ -496,7 +498,7 @@ begin
     Exit(False);
   if IsLoopbackHost(lPeer) then
     Exit(False);
-  Result := AAllowInternal or not IsPrivateAddress(lPeer);
+  Result := AAllowInternal or not TUrl.IsPrivateAddress(lPeer);
 end;
 
 function IsConfiguredInternalHost(const AUpstreamHost: string; const AConfiguredHosts: TArray<string>;

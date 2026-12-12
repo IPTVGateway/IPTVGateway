@@ -6,9 +6,9 @@
 |---|---|
 | Folder | `backend/3thParty/MARS` (git submodule, shallow) |
 | Upstream | https://github.com/andrea-magni/MARS |
-| Tag | <!--mars-tag-->v.2.0.3<!--/mars-tag--> |
-| Commit | <!--mars-commit-->e51c2b99ebcc6b85e0cc80db623cc8fa5e442d72<!--/mars-commit--> |
-| Updated | <!--mars-date-->2026-11-13<!--/mars-date--> |
+| Tag | <!--mars-tag-->v.2.1.0<!--/mars-tag--> |
+| Commit | <!--mars-commit-->f8b5595726eee12eadb5c4f917382cf9c702ed7f<!--/mars-commit--> |
+| Updated | <!--mars-date-->2026-11-29<!--/mars-date--> |
 | Licence | MPL 2.0 (`MARS/LICENSE`) |
 
 MARS has its own submodules. **delphi-jose-jwt** (JWT on Linux64) is required;
@@ -22,7 +22,8 @@ Delphi-Mocks is fetched too but not used.
 | Licence | Apache 2.0 |
 
 Search paths in the host `.dproj` files: `MARS\Source`,
-`MARS\ThirdParty\mORMot\Source` (JWT on Windows), and
+`MARS\ThirdParty\mORMot2\src` plus `\core`, `\crypt` and `\lib` (JWT on Windows,
+mORMot 2 since MARS 2.1.0; vendored in the MARS tree, no submodule), and
 `MARS\ThirdParty\delphi-jose-jwt\Source` plus `\Common` and `\JOSE` (JWT on Linux).
 
 ### Getting it

@@ -5,6 +5,12 @@ All notable changes to IPTV Gateway. Released versions are also on the
 
 ## [Unreleased]
 
+### Changed
+- **MARS-Curiosity 2.1.0** (was 2.0.3): the REST framework's security release (request
+  size limit, malformed URLs and cookies answered 400, a `Host` header can no longer
+  change the routed path, JWT and rate-limit hardening).
+  Its JWT backend on Windows moved to mORMot 2.
+
 ## [1.2.44] - 2026-11-28
 
 Stream proxy per bouquet, https in the quality probe and the relay, and M3U sources in the catalog.

@@ -202,7 +202,7 @@ any wrong yields 404 "unknown application" or 500 at runtime, not a compile erro
    `MARS.Core.Activation.InjectionService` in the uses (it self-registers).
 3. **A JWT Token implementation must be linked** even though we don't authenticate
    (MARS injects a token per activation): `MARS.mORMotJWT.Token` on Windows,
-   `MARS.JOSEJWT.Token` on Linux. These pull `ThirdParty\mORMot\Source` /
+   `MARS.JOSEJWT.Token` on Linux. These pull `ThirdParty\mORMot2\src\{core,crypt,lib}` /
    `ThirdParty\delphi-jose-jwt\Source` — both are on the host projects' search +
    include paths.
 
@@ -434,7 +434,7 @@ unique, else fall back to the running position 1,2,3 (Plex rejects duplicates).
   when it has upcoming programmes; the extra guide only fills gaps.
 - Several providers per tvg-id: `KeepOneSourcePerChannel` (most upcoming wins).
 
-## MARS 2.0.3 as a git submodule
+## MARS 2.1.0 as a git submodule
 
 - `backend/3thParty/MARS` is a **shallow git submodule** of andrea-magni/MARS, pinned
   to a release tag; its own submodule delphi-jose-jwt (v4: search paths `Source`,
@@ -447,6 +447,8 @@ unique, else fall back to the running position 1,2,3 (Plex rejects duplicates).
   submodule pointer on its own.
 - MARS 2.x: invalid/empty typed params give 400 -> box-facing params are `string`
   (e.g. player_api `limit`); string results need `[Produces]` (all ours have it).
+- MARS 2.1.0: mORMot 2 (vendored, `ThirdParty\mORMot2\src` + `core`/`crypt`/`lib`) replaces
+  mORMot 1 for the Windows JWT backend.
 
 ## TLS for Indy: TaurusTLS (after 1.2.43, GitHub #2)
 

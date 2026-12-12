@@ -87,7 +87,9 @@ uses
   IPTV.Api.Serializers,
   IPTV.Api.RelayRules,
   IPTV.Source.Tls,
-  IPTV.Model.Types;
+  IPTV.Model.Types,
+  // mvrCommon
+  mvr.Core.AuthThrottle;
 
 const
   // upstream client

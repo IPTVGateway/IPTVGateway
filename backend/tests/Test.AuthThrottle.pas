@@ -1,8 +1,8 @@
 unit Test.AuthThrottle;
 
-{ Tests for IPTV.Api.AuthThrottle: lockout after too many failed logins, a good
-  login clearing the counter, the lockout key (trusted proxies + X-Forwarded-For)
-  and the separation of the admin and box surfaces. }
+{ Tests for IPTV.Api.AuthThrottle (the shared mvr.Core.AuthThrottle with our limits):
+  lockout after too many failed logins, a good login clearing the counter, the lockout
+  key (trusted proxies + X-Forwarded-For) and the separation of the admin and box surfaces. }
 
 interface
 
@@ -34,6 +34,8 @@ implementation
 uses
   // RTL
   System.SysUtils,
+  // mvrCommon
+  mvr.Core.AuthThrottle,
   // own units
   IPTV.Api.AuthThrottle;
 

@@ -501,7 +501,7 @@ compose therefore only need the data volume.
 
 - **Non-root container:** `deploy/docker/entrypoint.sh` chowns `data`/`lang` to
   `PUID:PGID` (default 99:100) and `setpriv`s to it; the service stays PID 1.
-- **Failed-login lockout:** `IPTV.Api.AuthThrottle` (`GAuthThrottle`): 10 failures /
+- **Failed-login lockout:** `IPTV.Api.AuthThrottle` (`GAuthThrottle`, engine `mvr.Core.AuthThrottle`): 10 failures /
   5 min per key → 429 for 5 min (monotonic clock). Key = `ClientKey(surface, ip, XFF)`:
   surface `admin` (/api) or `box` (everything else + relay); the X-Forwarded-For client
   only when the peer is in `config.json` `trustedProxies`. A good login

@@ -52,11 +52,6 @@ function IsPrivateAddress(const AIp: string): Boolean;
 /// only private/local addresses.</summary>
 function IsMediaClientPermitted(const AClientIp: string; const AAllowed: TArray<string>): Boolean;
 
-/// <summary>The lockout key part of a client address: an IPv6 client by its /64 prefix
-/// ('2001:db8:1:2::/64' - one host owns the whole /64), a ::ffff:-mapped one as IPv4,
-/// anything else trimmed as given.</summary>
-function ClientAddressKey(const AIp: string): string;
-
 /// <summary>The host name of a Host header value: lower case, port, brackets and a
 /// trailing dot removed ('[::1]:7777' -> '::1', 'NAS.lan:9000' -> 'nas.lan').</summary>
 function HostHeaderName(const AHostHeader: string): string;
@@ -204,7 +199,6 @@ const
   cIpv4MaxOctet = 255;
   cIpv4MaxDigits = 3;
   cIpv6Words = 8;
-  cIpv6PrefixWords = 4;  // a /64 = the first four 16-bit words
   cIpv6MaxHexDigits = 4;
   cIpv6MappedWord = $FFFF;
   cIpv6MappedIndex = 5;  // ::ffff:a.b.c.d = words 0..4 zero, word 5 = $FFFF
@@ -213,7 +207,6 @@ const
   cIpv6LinkLocalMask = $FFC0; // fe80::/10
   cIpv6LinkLocalPrefix = $FE80;
   cIpv6LoopbackLast = 1;
-  cIpv6PrefixSuffix = '::/64';
   cHexPrefix = '$';
   cBitsPerByte = 8;
   cByteMask = $FF;
@@ -458,31 +451,6 @@ begin
     Result := IsPrivateAddress(AClientIp)
   else
     Result := IsClientInList(AClientIp, AAllowed);
-end;
-
-function ClientAddressKey(const AIp: string): string;
-var
-  lHost: string;
-  lOctets: TBytes;
-  lWords: TArray<Word>;
-  i: Integer;
-begin
-  Result := AIp.Trim;
-  lHost := StripBrackets(Result);
-  if TryParseIPv4(lHost, lOctets) or not TryParseIPv6(lHost, lWords) then
-    Exit;
-  if TryMappedIPv4(lWords, lOctets) then
-    Exit(Format('%d.%d.%d.%d', [lOctets[0], lOctets[1], lOctets[2], lOctets[3]]));
-  // an IPv6 host typically owns a whole /64: keying per address would give a guesser
-  // 2^64 fresh keys
-  Result := '';
-  for i := 0 to cIpv6PrefixWords - 1 do
-  begin
-    if i > 0 then
-      Result := Result + cWordSeparator;
-    Result := Result + IntToHex(lWords[i], 1).ToLower;
-  end;
-  Result := Result + cIpv6PrefixSuffix;
 end;
 
 function HostHeaderName(const AHostHeader: string): string;

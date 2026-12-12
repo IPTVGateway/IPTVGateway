@@ -83,6 +83,8 @@ uses
   System.JSON,
   System.Generics.Collections,
   System.RegularExpressions,
+  // mvrCommon
+  mvr.Core.AuthThrottle,
   // own units
   IPTV.Model.Source,
   IPTV.Model.CustomList,

@@ -97,7 +97,7 @@ type
   end;
 
 /// <summary>All X-Forwarded-For header lines of ARequest joined in order (see
-/// IPTV.Api.AuthThrottle.JoinForwardedFor); '' when there is none.</summary>
+/// mvr.Core.AuthThrottle.JoinForwardedFor); '' when there is none.</summary>
 function RequestForwardedFor(const ARequest: IMARSRequest): string;
 
 /// <summary>The client address of ARequest: through a trusted proxy its
@@ -147,7 +147,9 @@ uses
   IPTV.Api.Mars.Admin,
   IPTV.Api.Mars.Xtream,
   IPTV.Api.Mars.Plex,
-  IPTV.Api.Mars.Mcp;
+  IPTV.Api.Mars.Mcp,
+  // mvrCommon
+  mvr.Core.AuthThrottle;
 
 threadvar
   GReqStart: Int64;     // request start (TStopwatch ticks), per Indy worker thread
@@ -184,7 +186,6 @@ const
   cHttpStatusUnauthorized = 401;
   cMsgUnauthorized = 'Unauthorized';
   // MCP endpoint (IPTV.Api.Mars.Mcp)
-  cSurfaceMcp = 'mcp'; // its own failed-login lockout (a wrong token can't lock the web app)
   cHeaderAuthorization = 'Authorization';
   cHeaderOrigin = 'Origin';
   cHeaderWwwAuthenticate = 'WWW-Authenticate';

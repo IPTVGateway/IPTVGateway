@@ -124,6 +124,8 @@ uses
   System.SysUtils,
   System.DateUtils,
   System.NetEncoding,
+  // mvrCommon
+  mvr.Core.AuthThrottle,
   // own units
   IPTV.Model.Types,
   IPTV.Model.Epg,

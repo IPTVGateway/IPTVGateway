@@ -119,6 +119,9 @@ type
     procedure UpdateAllowedHosts(const AHosts: TArray<string>);
     /// <summary>Switch the daily update check on/off; persisted.</summary>
     procedure SetUpdateCheck(AEnabled: Boolean);
+    /// <summary>Switch the MCP server (AI agents, /mcp) on/off and set its bearer token
+    /// ('' = no MCP access); persisted.</summary>
+    procedure SetMcpSettings(AEnabled: Boolean; const AToken: string);
     /// <summary>Start or stop the stream relay for the bouquets: needed while an enabled
     /// bouquet has its own proxy mode. Call after a bouquet was saved, deleted or
     /// imported.</summary>
@@ -714,6 +717,28 @@ begin
       Log('Update check: on (once a day)')
     else
       Log('Update check: off');
+  finally
+    TMonitor.Exit(FConfigLock);
+  end;
+end;
+
+procedure TAppContext.SetMcpSettings(AEnabled: Boolean; const AToken: string);
+begin
+  TMonitor.Enter(FConfigLock);
+  try
+    if (FConfig.McpEnabled = AEnabled) and (FConfig.McpToken = AToken) then
+      Exit;
+    if FConfig.McpToken <> AToken then
+      Log('MCP server: token changed');
+    FConfig.McpEnabled := AEnabled;
+    FConfig.McpToken := AToken;
+    FConfig.Save(FConfigPath);
+    if AEnabled and (AToken <> '') then
+      Log('MCP server: on (/mcp, read-only)')
+    else if AEnabled then
+      Log('MCP server: on, but no token yet - /mcp stays closed')
+    else
+      Log('MCP server: off');
   finally
     TMonitor.Exit(FConfigLock);
   end;

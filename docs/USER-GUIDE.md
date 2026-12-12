@@ -39,6 +39,8 @@ a clean, merged, renamed, sorted channel list.
   Plex**.
 - **Built-in web admin UI**, daily auto-refresh, **settings export/import**
   (clone a whole setup), optional **HTTPS** and **admin password**.
+- **AI agents (MCP)** — optionally let an assistant such as Claude *read* your
+  sources, bouquets and TV guide (read-only, token in Settings).
 - **Multi-language UI** — English and Dutch built in; add your own language by
   dropping a translation file in the mounted `lang/` folder, then pick it in
   Settings.
@@ -286,6 +288,22 @@ Any string you leave out falls back to English, so a partial file is fine.
 - **Updates** — *Check daily for a new version*: the gateway asks GitHub once a day
   which version is the latest and shows **Update: v…** in the header when there is
   a newer one. Nothing about your setup is sent. Untick to switch it off.
+- **MCP server (AI agents)** — lets an AI assistant such as Claude read the gateway
+  over the Model Context Protocol: sources and their refresh state, the catalog, your
+  bouquets, the TV guide (*what's on now*) and the log. **Read-only**: it cannot
+  change anything, and it never sees provider URLs, passwords or box logins. Tick
+  *Let AI agents read this gateway (MCP)*, save, then **Create token**: the token is
+  shown once, with the command to add the gateway to Claude Code:
+
+  ```bash
+  claude mcp add --transport http iptv-gateway http://<gateway>:<port>/mcp \
+    --header "Authorization: Bearer <token>"
+  ```
+
+  Other MCP clients use the same URL (`/mcp`, Streamable HTTP) and header. *Replace
+  token* makes the old one stop working at once; *Remove token* closes `/mcp`. Off,
+  or without a token, `/mcp` answers 404. Expose it outside your network only over
+  HTTPS.
 
 ### Output lists
 What an IPTV box authenticates as. Pick a list from the dropdown to edit it, or
@@ -354,6 +372,8 @@ report — after removing provider URLs and logins.
 - **Multi-list** output; optional **HTTPS** for the portal; optional **admin
   password** protecting the `/api` admin surface (the box endpoints use their own
   output credentials).
+- **MCP server (optional):** read-only tools for AI agents at `/mcp` (token in
+  Settings).
 
 ---
 

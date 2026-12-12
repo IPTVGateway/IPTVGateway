@@ -247,6 +247,10 @@ type
     // the daily update check: running version, latest release, is it newer?
     [GET, Path('update'), Produces(TMediaType.APPLICATION_JSON)]
     function UpdateStatus: TJSONObject;
+    /// <summary>A new MCP bearer token (CSPRNG), stored at once (the old one stops
+    /// working) -> {"token": "..."}; the only time it is shown.</summary>
+    [POST, Path('mcp/token'), Produces(TMediaType.APPLICATION_JSON)]
+    function PostMcpToken: TJSONObject;
 
     // ── media servers (Plex/Jellyfin) ───────────────────────────────────
     // the group-titles available to select (from the served/default list), with counts
@@ -326,6 +330,14 @@ const
   cFieldPlexToken = 'plexToken';
   cFieldHasPlexToken = 'hasPlexToken';
   cFieldClearPlexToken = 'clearPlexToken'; // POST /api/config: true = remove the token
+  // MCP server (AI agents): on/off + its write-only bearer token
+  cFieldMcpEnabled = 'mcpEnabled';
+  cFieldMcpToken = 'mcpToken';
+  cFieldHasMcpToken = 'hasMcpToken';
+  cFieldClearMcpToken = 'clearMcpToken'; // POST /api/config: true = remove the token
+  cFieldToken = 'token';
+  cMcpTokenBytes = 32; // 64 hex chars
+  cMsgMcpBool = '%s must be true or false';
   cFieldAllowedHosts = 'allowedHosts';
   cFieldExtraEpgUrls = 'extraEpgUrls';
   cFieldDownloadPath = 'path'; // POST /api/download-token body
@@ -1134,6 +1146,13 @@ begin
   // Host names the admin API accepts without an admin password (DNS-rebinding guard)
   Result.AddPair(cFieldAllowedHosts, StrArrayToJson(App.Config.AllowedHosts));
   Result.AddPair(cFieldUpdateCheck, TJSONBool.Create(App.Config.UpdateCheck));
+  // MCP server: the token is write-only like the Plex token (the export keeps it)
+  Result.AddPair(cFieldMcpEnabled, TJSONBool.Create(App.Config.McpEnabled));
+  if AIncludeSecrets then
+    Result.AddPair(cFieldMcpToken, App.Config.McpToken)
+  else
+    Result.AddPair(cFieldMcpToken, '');
+  Result.AddPair(cFieldHasMcpToken, TJSONBool.Create(App.Config.McpToken <> ''));
   // read-only context (shown but not editable from the UI)
   Result.AddPair('httpPort', TJSONNumber.Create(App.Config.HttpPort));
   Result.AddPair('useHttps', TJSONBool.Create(App.Config.UseHttps));
@@ -1180,6 +1199,19 @@ begin
     Result := TJSONString(lValue).Value.Trim;
 end;
 
+// A boolean field of a POST body: ADefault when missing, 400 when not a boolean.
+function PostedBool(const ABody: TJSONObject; const AField: string; ADefault: Boolean): Boolean;
+var
+  lValue: TJSONValue;
+begin
+  lValue := ABody.GetValue(AField);
+  if lValue = nil then
+    Exit(ADefault);
+  if not (lValue is TJSONBool) then
+    raise EMARSHttpException.Create(Format(cMsgMcpBool, [AField]), cHttpBadRequest);
+  Result := TJSONBool(lValue).AsBoolean;
+end;
+
 function TAdminResource.PostConfig(ABody: TJSONObject): TJSONObject;
 var
   lGroups: TArray<string>;
@@ -1189,6 +1221,7 @@ var
   lOld: TAppConfig;
   lHosts: TArray<string>;
   lHost, lPlexToken: string;
+  lMcpEnabled, lMcpClear: Boolean;
 begin
   RequireApp;
   // one settings save at a time (two tabs saving at once used to interleave the steps)
@@ -1201,6 +1234,8 @@ begin
     if not SettingsBaseUrl(ABody, lBase) then
       raise EMARSHttpException.Create(cBadBaseUrlMsg, cHttpBadRequest);
     lPlexToken := PostedPlexToken(ABody);
+    lMcpEnabled := PostedBool(ABody, cFieldMcpEnabled, App.Config.McpEnabled);
+    lMcpClear := PostedBool(ABody, cFieldClearMcpToken, False);
     // without an admin password the Host rule guards the API: a change of allowedHosts /
     // publicBaseUrl that would refuse THIS browser's Host is refused itself (400)
     lArrValue := ABody.GetValue(cFieldAllowedHosts);
@@ -1282,6 +1317,12 @@ begin
     // daily update check: only when the body carries the field (checked as a bool above)
     if ABody.GetValue(cFieldUpdateCheck) is TJSONBool then
       App.SetUpdateCheck(TJSONBool(ABody.GetValue(cFieldUpdateCheck)).AsBoolean);
+    // MCP server: on/off and "clearMcpToken": true (a token is only ever made by
+    // POST /api/mcp/token, never typed in)
+    if lMcpClear then
+      App.SetMcpSettings(lMcpEnabled, '')
+    else
+      App.SetMcpSettings(lMcpEnabled, App.Config.McpToken);
     Result := ConfigToJson(cWithoutSecrets);
   finally
     App.EndConfigChange;
@@ -1488,6 +1529,9 @@ begin
         App.SetPlexListId(ImportedPlexListId(ABody, lCfg, lCounts));
         if lCfg.GetValue(cFieldUpdateCheck) is TJSONBool then
           App.SetUpdateCheck(TJSONBool(lCfg.GetValue(cFieldUpdateCheck)).AsBoolean);
+        // MCP server (a bundle from before it existed keeps the current settings)
+        App.SetMcpSettings(lCfg.GetValue<Boolean>(cFieldMcpEnabled, App.Config.McpEnabled),
+          lCfg.GetValue<string>(cFieldMcpToken, App.Config.McpToken));
         // the Plex tuner surfaces are part of the clone too — restore them as well
         try
           App.UpdatePlexSettings(
@@ -1553,6 +1597,22 @@ begin
   Result.AddPair('enabled', TJSONBool.Create(App.PlexEnabled));
   Result.AddPair('configured',
     TJSONBool.Create((App.Config.PlexServerUrl <> '') and (App.Config.PlexToken <> '')));
+end;
+
+function TAdminResource.PostMcpToken: TJSONObject;
+var
+  lToken: string;
+begin
+  RequireApp;
+  App.BeginConfigChange;
+  try
+    lToken := SecureRandomHex(cMcpTokenBytes);
+    App.SetMcpSettings(App.Config.McpEnabled, lToken);
+  finally
+    App.EndConfigChange;
+  end;
+  Result := TJSONObject.Create;
+  Result.AddPair(cFieldToken, lToken);
 end;
 
 function TAdminResource.UpdateStatus: TJSONObject;

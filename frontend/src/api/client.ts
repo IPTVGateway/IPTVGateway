@@ -262,6 +262,8 @@ export const api = {
   getConfig: () => http<AppConfig>('/config'),
   saveConfig: (c: Partial<AppConfig>) =>
     http<AppConfig>('/config', { method: 'POST', body: JSON.stringify(c) }),
+  // a new MCP bearer token (replaces the old one at once); shown only in this answer
+  newMcpToken: () => http<{ token: string }>('/mcp/token', { method: 'POST' }),
   // media servers (Plex/Jellyfin): selectable group-titles + filter status
   mediaGroups: () => http<MediaGroup[]>('/media/groups'),
   mediaStatus: () => http<MediaStatus>('/media/status'),

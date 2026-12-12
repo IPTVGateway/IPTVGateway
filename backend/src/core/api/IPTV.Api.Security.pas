@@ -103,6 +103,18 @@ function JsonNestingExceeds(const ABody: TBytes; AMaxDepth: Integer): Boolean;
 /// of the login-free default list.</summary>
 function IsRealLoginName(const AUser: string): Boolean;
 
+/// <summary>The token of an "Authorization: Bearer <token>" header value (scheme
+/// case-insensitive, token trimmed); '' for any other or an empty header.</summary>
+function BearerToken(const AAuthorization: string): string;
+
+/// <summary>Does the Authorization header carry the MCP token? False while no token is
+/// set (AToken = ''). Constant-time compare.</summary>
+function IsMcpAuthorized(const AAuthorization, AToken: string): Boolean;
+
+/// <summary>The host[:port] of an Origin header ("http://nas.local:9000" ->
+/// "nas.local:9000"), for the Host rule; '' for "null" or a value without scheme.</summary>
+function OriginHostHeader(const AOrigin: string): string;
+
 /// <summary>ACount bytes from the OS CSPRNG (BCryptGenRandom on Windows, /dev/urandom
 /// on POSIX). Raises when the OS source is unavailable.</summary>
 function SecureRandomBytes(ACount: Integer): TBytes;
@@ -248,6 +260,8 @@ const
   cFragmentMark = '#';
   cPathRoot = '/';
   cLoginPlaceholder = '-';
+  // scheme of an Authorization header carrying a bearer token (with its space)
+  cBearerScheme = 'Bearer ';
 
   // JSON scan
   cJsonQuote = Ord('"');
@@ -658,6 +672,40 @@ end;
 function IsRealLoginName(const AUser: string): Boolean;
 begin
   Result := (AUser.Trim <> '') and (AUser.Trim <> cLoginPlaceholder);
+end;
+
+function BearerToken(const AAuthorization: string): string;
+var
+  lValue: string;
+begin
+  Result := '';
+  lValue := AAuthorization.Trim;
+  if (Length(lValue) > Length(cBearerScheme)) and
+     SameText(lValue.Substring(0, Length(cBearerScheme)), cBearerScheme) then
+    Result := lValue.Substring(Length(cBearerScheme)).Trim;
+end;
+
+function IsMcpAuthorized(const AAuthorization, AToken: string): Boolean;
+var
+  lSent: string;
+begin
+  lSent := BearerToken(AAuthorization);
+  Result := (AToken <> '') and (lSent <> '') and IsSamePassword(lSent, AToken);
+end;
+
+function OriginHostHeader(const AOrigin: string): string;
+var
+  lPos: Integer;
+begin
+  Result := '';
+  lPos := AOrigin.IndexOf(cSchemeSeparator);
+  if lPos <= 0 then
+    Exit;
+  Result := AOrigin.Substring(lPos + Length(cSchemeSeparator));
+  lPos := Result.IndexOfAny(['/', '?', '#']);
+  if lPos >= 0 then
+    Result := Result.Substring(0, lPos);
+  Result := Result.Trim;
 end;
 
 function SecureRandomBytes(ACount: Integer): TBytes;

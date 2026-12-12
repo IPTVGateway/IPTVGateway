@@ -653,4 +653,18 @@ export const nl: Record<string, string> = {
   'Check daily for a new version': 'Dagelijks controleren op een nieuwe versie',
   'Once a day the server downloads a tiny version file of the latest release from GitHub and shows a notice in the header when a newer version exists. Nothing about your setup is sent; GitHub only sees the IP address (as with a docker pull).':
     'Eén keer per dag haalt de server een klein versiebestand van de nieuwste release op bij GitHub en toont een melding in de kop als er een nieuwere versie is. Er wordt niets over jouw installatie verstuurd; GitHub ziet alleen het IP-adres (net als bij een docker pull).',
+  'MCP server (AI agents)': 'MCP-server (AI-agents)',
+  'Let AI agents read this gateway (MCP)': 'AI-agents deze gateway laten lezen (MCP)',
+  'An AI assistant such as Claude can then look at your sources, catalog, bouquets, TV guide and log over the Model Context Protocol. Read-only: it cannot change anything. It needs the endpoint and the token below.':
+    'Een AI-assistent zoals Claude kan dan je bronnen, catalogus, bouquets, tv-gids en log bekijken via het Model Context Protocol. Alleen lezen: hij kan niets wijzigen. Hij heeft het endpoint en het token hieronder nodig.',
+  Endpoint: 'Endpoint',
+  'Create token': 'Token maken',
+  'Replace token': 'Token vervangen',
+  'Remove token': 'Token verwijderen',
+  'A token is set.': 'Er is een token ingesteld.',
+  'No token yet: /mcp stays closed.': 'Nog geen token: /mcp blijft dicht.',
+  'Your new token (shown only now; a new one makes the old one stop working):':
+    'Je nieuwe token (alleen nu zichtbaar; een nieuw token maakt het oude ongeldig):',
+  'Add it to Claude Code with:': 'Voeg het toe aan Claude Code met:',
+  'Copy command': 'Commando kopiëren',
 }

@@ -88,6 +88,8 @@ begin
   lConfig.PlexServerUrl := 'http://192.168.1.10:32400';
   lConfig.PlexToken := 'tok-xyz';
   lConfig.EpgMaxDays := 3;
+  lConfig.McpEnabled := True;
+  lConfig.McpToken := 'mcp-tok';
   lConfig.Save(FPath);
 
   lLoaded := TAppConfig.Load(FPath);
@@ -100,6 +102,10 @@ begin
   Assert.AreEqual('http://192.168.1.10:32400', lLoaded.PlexServerUrl, 'plex server url round-trips');
   Assert.AreEqual('tok-xyz', lLoaded.PlexToken, 'plex token round-trips');
   Assert.AreEqual<Integer>(3, lLoaded.EpgMaxDays, 'EPG max days round-trips');
+  Assert.IsTrue(lLoaded.McpEnabled, 'MCP on round-trips');
+  Assert.AreEqual('mcp-tok', lLoaded.McpToken, 'MCP token round-trips');
+  Assert.IsFalse(TAppConfig.Default.McpEnabled, 'MCP is off by default');
+  Assert.AreEqual('', TAppConfig.Default.McpToken, 'no MCP token by default');
 end;
 
 procedure TConfigTests.MediaDefaults;

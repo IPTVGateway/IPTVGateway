@@ -224,7 +224,7 @@ $BDS="<RAD Studio 13 dir>"; $LIB="$BDS\lib\Win32\release"
 $DCU="<a DCU folder>"; $EXE="..\..\.Output\Win32\Debug"
 $U="..\3thParty\TaurusTLS\Source;..\src\core\model;..\src\core\sources;..\src\core\storage;..\src\core\app;..\src\core\api;..\src\core\ingest;..\src\core\scheduler"
 & "$BDS\bin\dcc32.exe" -B "-U$LIB;$U" "-I..\3thParty\TaurusTLS\Source" "-NSSystem;Winapi;Data;Xml;Web;Soap;FireDAC" "-NU$DCU" "-N0$DCU" "-E$EXE" IPTVPlayTests.dpr
-& "$EXE\IPTVPlayTests.exe"   # exits non-zero on failure (296 tests as of the TaurusTLS fix)
+& "$EXE\IPTVPlayTests.exe"   # exits non-zero on failure (298 tests as of the MCP server)
 ```
 Compile-check the service host (incl. MARS/admin API) without running it:
 `cmd /c "call "<BDS>\bin\rsvars.bat" && msbuild backend\src\host_service\IPTVPlayService.dproj /t:Build /p:Config=Release /p:Platform=Win32"`.
@@ -236,7 +236,7 @@ small scratch console program that uses `TSQLiteStore` on a COPY of it.
 ```powershell
 npm install
 npm run dev        # http://localhost:5173, proxies /api -> :7777
-npx vitest run     # 200 tests as of the per-bouquet proxy
+npx vitest run     # 203 tests as of the MCP server
 npm run build      # tsc -b && vite build
 ```
 
@@ -448,7 +448,26 @@ unique, else fall back to the running position 1,2,3 (Plex rejects duplicates).
 - MARS 2.x: invalid/empty typed params give 400 -> box-facing params are `string`
   (e.g. player_api `limit`); string results need `[Produces]` (all ours have it).
 - MARS 2.1.0: mORMot 2 (vendored, `ThirdParty\mORMot2\src` + `core`/`crypt`/`lib`) replaces
-  mORMot 1 for the Windows JWT backend.
+  mORMot 1 for the Windows JWT backend; the engine's `MaxRequestSize` (default 30 MB) is set
+  to `cMaxImportBodyBytes`, our own per-route cap (`MaxBodyBytesFor`) stays the real limit.
+
+## MCP server for AI agents (after 1.2.44)
+
+`IPTV.Api.Mars.Mcp` (`TGatewayMcpResource`, a MARS `TMCPResource` at `[Path('mcp')]`):
+Streamable HTTP, stateless JSON-RPC, **read-only tools only** (get_status, list_sources,
+search_catalog, get_new_counts, list_bouquets, get_bouquet, get_epg, whats_on, get_log).
+Results are JSON objects (structuredContent) built here, never via the admin serializers:
+**no provider URLs (they carry the login), passwords, box logins or tokens** in any result.
+- Config: `mcpEnabled` (default false) + `mcpToken` (write-only like `plexToken`; GET gives ''
+  + `hasMcpToken`; made only by `POST /api/mcp/token` = `SecureRandomHex(32)`, removed with
+  `clearMcpToken: true`; the settings export/import carry both). `TAppContext.SetMcpSettings`.
+- Access (`IPTV.Api.Server` BeforeHandleRequest, before MARS parses the body): off or no
+  token -> 404; an `Origin` header must pass the admin Host rule (no host / "null" -> 403);
+  `Authorization: Bearer <token>` (`IsMcpAuthorized`, constant-time) else 401 +
+  `WWW-Authenticate: Bearer` and a failure on its own lockout surface `mcp`.
+  `EnsureAuthenticated` re-checks in the resource. `mcp` is in `cBackendRoutes`.
+- A new tool must stay read-only and keep secrets out; adding write tools is a product
+  decision (ask first).
 
 ## TLS for Indy: TaurusTLS (after 1.2.43, GitHub #2)
 
@@ -458,7 +477,9 @@ that may hit https now get their IOHandler from `IPTV.Source.Tls.NewTlsClientIOH
 (TaurusTLS, submodule `backend/3thParty/TaurusTLS`, pinned tag in DEPENDENCIES.md; OpenSSL
 loaded once, `ETlsUnavailable` when it can't). Never use `TIdSSLIOHandlerSocketOpenSSL`.
 No certificate verification (as before). Ingest/EPG use System.Net.HttpClient and never
-needed it. Not converted: serving the portal over HTTPS (`UseHttps`, MARS's Indy server).
+needed it. Not converted yet: serving the portal over HTTPS (`UseHttps`, MARS's Indy server, so
+`useHttps` in Docker has the same OpenSSL 1.0 problem). MARS 2.1.0 has the hook for it:
+`TMARShttpServerIndy.SSLIOHandlerFactory` (return a TaurusTLS server IOHandler).
 
 ## M3U groups
 

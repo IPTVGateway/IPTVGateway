@@ -2141,3 +2141,16 @@ label.inline {
 .access-blocked li {
   margin-bottom: 6px;
 }
+
+/* MCP token + the Claude Code command in Settings: long, selectable, wraps */
+.mcp-token {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--panel-head);
+  border: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  word-break: break-all;
+  user-select: all;
+}

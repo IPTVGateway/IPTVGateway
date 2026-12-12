@@ -69,6 +69,10 @@ type
     [Test] procedure SourcePasswordWriteOnly;
     /// <summary>Mirror credential passwords are write-only; a row without the key keeps.</summary>
     [Test] procedure MirrorPasswordWriteOnly;
+    /// <summary>MCP: the bearer token of an Authorization header, and the token check.</summary>
+    [Test] procedure McpBearerToken;
+    /// <summary>MCP: the host[:port] of an Origin header, for the Host rule.</summary>
+    [Test] procedure McpOriginHost;
   end;
 
 implementation
@@ -378,6 +382,32 @@ begin
   Assert.IsFalse(IsRealLoginName('-'), 'the PathCred placeholder');
   Assert.IsFalse(IsRealLoginName(' - '), 'trimmed');
   Assert.IsTrue(IsRealLoginName('box1'), 'a login');
+end;
+
+procedure TSecurityTests.McpBearerToken;
+begin
+  Assert.AreEqual('abc123', BearerToken('Bearer abc123'));
+  Assert.AreEqual('abc123', BearerToken('  bearer   abc123  '), 'scheme case-insensitive, trimmed');
+  Assert.AreEqual('', BearerToken('Bearer'), 'no token');
+  Assert.AreEqual('', BearerToken('Basic dXNlcjpwYXNz'), 'another scheme');
+  Assert.AreEqual('', BearerToken(''), 'no header');
+  Assert.IsTrue(IsMcpAuthorized('Bearer s3cret', 's3cret'));
+  Assert.IsFalse(IsMcpAuthorized('Bearer s3cre', 's3cret'), 'wrong token');
+  Assert.IsFalse(IsMcpAuthorized('s3cret', 's3cret'), 'no Bearer scheme');
+  Assert.IsFalse(IsMcpAuthorized('Bearer ', ''), 'no token set = closed');
+  Assert.IsFalse(IsMcpAuthorized('', ''), 'nothing sent, none set');
+end;
+
+procedure TSecurityTests.McpOriginHost;
+begin
+  Assert.AreEqual('nas.local:9000', OriginHostHeader('http://nas.local:9000'));
+  Assert.AreEqual('example.com', OriginHostHeader('https://example.com/path?x=1'));
+  Assert.AreEqual('localhost:6274', OriginHostHeader('http://localhost:6274'));
+  Assert.AreEqual('', OriginHostHeader('null'), 'opaque origin');
+  Assert.AreEqual('', OriginHostHeader(''), 'none');
+  // the admin Host rule then decides: a LAN name passes, a public one does not
+  Assert.IsTrue(IsAllowedAdminHost(OriginHostHeader('http://localhost:6274'), '', []));
+  Assert.IsFalse(IsAllowedAdminHost(OriginHostHeader('https://evil.example'), '', []));
 end;
 
 procedure TSecurityTests.Ipv6KeyedBy64;

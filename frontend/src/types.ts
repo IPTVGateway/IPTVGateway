@@ -231,6 +231,10 @@ export interface AppConfig {
   nameShowSource?: boolean // prefix a per-provider letter (A/B/…) so Plex groups by source
   idSortPrefix?: boolean // prefix a sort number in the channel-id so Plex sorts by bouquet order
   updateCheck?: boolean // once a day look up the latest release on GitHub (anonymous GET)
+  mcpEnabled?: boolean // MCP server for AI agents (POST /mcp, read-only tools); default off
+  mcpToken?: string // write-only: GET returns ''; a token is only made by POST /api/mcp/token
+  hasMcpToken?: boolean // read-only: an MCP token is stored
+  clearMcpToken?: boolean // write-only: true on save removes the stored token
   // read-only context
   httpPort: number
   useHttps: boolean

@@ -8,6 +8,7 @@ vi.mock('../api/client', () => ({
   api: {
     getConfig: vi.fn(),
     saveConfig: vi.fn(),
+    newMcpToken: vi.fn(),
     saveList: vi.fn().mockResolvedValue({}),
     deleteList: vi.fn().mockResolvedValue(undefined),
     exportSettings: vi.fn().mockResolvedValue({ version: 1, sources: [], lists: [] }),
@@ -59,6 +60,39 @@ describe('SettingsView — service settings', () => {
     await userEvent.click(box)
     await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
     await waitFor(() => expect(api.saveConfig).toHaveBeenCalledWith({ updateCheck: false }))
+  })
+
+  it('switches the MCP server on (only that field is sent)', async () => {
+    vi.mocked(api.saveConfig).mockResolvedValue({ ...CONFIG, mcpEnabled: true })
+    render(<SettingsView lists={LISTS} onListsChanged={() => {}} />)
+    const box = await screen.findByRole('checkbox', { name: 'Let AI agents read this gateway (MCP)' })
+    expect(box).not.toBeChecked()
+    await userEvent.click(box)
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(api.saveConfig).toHaveBeenCalledWith({ mcpEnabled: true }))
+  })
+
+  it('creates an MCP token and shows it once with the Claude Code command', async () => {
+    vi.mocked(api.newMcpToken).mockResolvedValue({ token: 'abc123' })
+    render(<SettingsView lists={LISTS} onListsChanged={() => {}} />)
+    expect(await screen.findByText('No token yet: /mcp stays closed.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Create token' }))
+    await waitFor(() => expect(api.newMcpToken).toHaveBeenCalled())
+    expect(screen.getByText('abc123')).toBeInTheDocument()
+    expect(
+      screen.getByText('claude mcp add --transport http iptv-gateway http://x/mcp --header "Authorization: Bearer abc123"'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('A token is set.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Replace token' })).toBeInTheDocument()
+  })
+
+  it('removes the MCP token with clearMcpToken only', async () => {
+    vi.mocked(api.getConfig).mockResolvedValue({ ...CONFIG, hasMcpToken: true })
+    vi.mocked(api.saveConfig).mockResolvedValue({ ...CONFIG, hasMcpToken: false })
+    render(<SettingsView lists={LISTS} onListsChanged={() => {}} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove token' }))
+    await waitFor(() => expect(api.saveConfig).toHaveBeenCalledWith({ clearMcpToken: true }))
+    expect(await screen.findByText('No token yet: /mcp stays closed.')).toBeInTheDocument()
   })
 
   it('lets the proxy port be cleared and retyped (no snap to 1), clamped on save', async () => {

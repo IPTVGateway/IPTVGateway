@@ -5,10 +5,20 @@ All notable changes to IPTV Gateway. Released versions are also on the
 
 ## [Unreleased]
 
+### Added
+- **MCP server for AI agents** (Settings → *MCP server (AI agents)*, off by default): an
+  AI assistant such as Claude can read the gateway over the Model Context Protocol at
+  `/mcp` on the normal port: status, sources and their last refresh, catalog search, new
+  counts, bouquets with their groups and channels, the TV guide of a channel, *what's on*
+  per bouquet, and the log. **Read-only**: it cannot change anything, and provider URLs,
+  passwords and box logins never appear in its answers. Access needs a token made in
+  Settings (`Authorization: Bearer <token>`, shown once together with the
+  `claude mcp add` command); wrong tokens count towards the failed-login lockout.
+
 ### Changed
 - **MARS-Curiosity 2.1.0** (was 2.0.3): the REST framework's security release (request
   size limit, malformed URLs and cookies answered 400, a `Host` header can no longer
-  change the routed path, JWT and rate-limit hardening).
+  change the routed path, JWT and rate-limit hardening) and the MCP support used above.
   Its JWT backend on Windows moved to mORMot 2.
 
 ## [1.2.44] - 2026-11-28

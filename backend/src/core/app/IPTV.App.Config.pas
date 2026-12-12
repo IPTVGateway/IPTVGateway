@@ -161,6 +161,11 @@ type
     /// Once a day, look up the latest released version on GitHub (an anonymous GET of
     /// the release's version.json) and show a notice in the web app. Default on.
     UpdateCheck: Boolean;
+    /// MCP server for AI agents (POST /mcp, read-only tools; IPTV.Api.Mars.Mcp). Off by
+    /// default; also needs McpToken (an agent sends "Authorization: Bearer <token>").
+    McpEnabled: Boolean;
+    /// The MCP bearer token (CSPRNG hex, generated in Settings); '' = no MCP access.
+    McpToken: string;
     // Dummy EPG: when a channel has NO real guide data, emit filler programmes so
     // Plex/Jellyfin show a proper line-up instead of "Unknown airing". Channels
     // WITH real EPG are untouched. Applied to the tuner + Plex/root XMLTV output.
@@ -290,6 +295,8 @@ const
   cKeyTrustedProxies = 'trustedProxies';
   cKeyAllowedHosts = 'allowedHosts';
   cKeyUpdateCheck = 'updateCheck';
+  cKeyMcpEnabled = 'mcpEnabled';
+  cKeyMcpToken = 'mcpToken';
 
 var
   GConfigSaveLock: TCriticalSection;
@@ -359,6 +366,8 @@ begin
   Result.TrustedProxies := [];
   Result.AllowedHosts := [];
   Result.UpdateCheck := True;
+  Result.McpEnabled := False;
+  Result.McpToken := '';
   Result.DummyEpgEnabled := True;
   Result.DummyEpgBlockMinutes := cDefaultDummyEpgBlockMinutes;
   Result.DummyEpgHoursBack := cDefaultDummyEpgHoursBack;
@@ -439,6 +448,8 @@ begin
     lJson.AddPair(cKeyNameShowSource, TJSONBool.Create(NameShowSource));
     lJson.AddPair(cKeyIdSortPrefix, TJSONBool.Create(IdSortPrefix));
     lJson.AddPair(cKeyUpdateCheck, TJSONBool.Create(UpdateCheck));
+    lJson.AddPair(cKeyMcpEnabled, TJSONBool.Create(McpEnabled));
+    lJson.AddPair(cKeyMcpToken, McpToken);
     lGroupArr := TJSONArray.Create;
     for lItem in VisibleGroups do
       lGroupArr.Add(lItem);
@@ -596,6 +607,8 @@ begin
     Result.NameShowSource := JBool(lJson, cKeyNameShowSource, Result.NameShowSource);
     Result.IdSortPrefix := JBool(lJson, cKeyIdSortPrefix, Result.IdSortPrefix);
     Result.UpdateCheck := JBool(lJson, cKeyUpdateCheck, Result.UpdateCheck);
+    Result.McpEnabled := JBool(lJson, cKeyMcpEnabled, Result.McpEnabled);
+    Result.McpToken := JStr(lJson, cKeyMcpToken, Result.McpToken);
     // visibleGroups[] — the global group filter (array of strings)
     lGroupsVal := lJson.GetValue(cKeyVisibleGroups);
     if lGroupsVal is TJSONArray then

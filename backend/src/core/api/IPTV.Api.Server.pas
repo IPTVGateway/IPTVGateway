@@ -146,7 +146,8 @@ uses
   IPTV.Api.AuthThrottle,
   IPTV.Api.Mars.Admin,
   IPTV.Api.Mars.Xtream,
-  IPTV.Api.Mars.Plex;
+  IPTV.Api.Mars.Plex,
+  IPTV.Api.Mars.Mcp;
 
 threadvar
   GReqStart: Int64;     // request start (TStopwatch ticks), per Indy worker thread
@@ -172,12 +173,25 @@ const
   cParamRateLimitRequests = 'RateLimit.Requests';
   cParamRateLimitWindow = 'RateLimit.Window';
   cRateLimitWindowSec = 60;
+  // MARS engine parameter (2.1.0+): the largest request body (default 30 MB). Our own,
+  // per-route cap (OnHeadersAvailable, MaxBodyBytesFor) is the real limit; MARS's must
+  // only let the biggest of ours through (the settings import).
+  cParamMaxRequestSize = 'MaxRequestSize';
   cApiRoot = 'api';
   cHeaderRetryAfter = 'Retry-After';
   cMimeTextPlain = 'text/plain';
   cHttpStatusForbidden = 403;
   cHttpStatusUnauthorized = 401;
   cMsgUnauthorized = 'Unauthorized';
+  // MCP endpoint (IPTV.Api.Mars.Mcp)
+  cSurfaceMcp = 'mcp'; // its own failed-login lockout (a wrong token can't lock the web app)
+  cHeaderAuthorization = 'Authorization';
+  cHeaderOrigin = 'Origin';
+  cHeaderWwwAuthenticate = 'WWW-Authenticate';
+  cBearerChallenge = 'Bearer';
+  cHttpStatusNotFound = 404;
+  cMsgNotFound = 'Not found';
+  cMsgOriginNotAllowed = 'Origin not allowed';
   // the admin API without an admin password answers only the local network
   cMsgAdminLanOnly = 'Without an admin password the admin API only answers the local network - ' +
     'set an admin password';
@@ -255,10 +269,11 @@ const
   // first URL segments owned by the backend (admin API + Xtream portal + Plex).
   // catch-up: timeshift/{u}/{p}/... and streaming/timeshift.php MUST be listed,
   // else the SPA fallback answers them with index.html (200) and the box spins
-  cBackendRoutes: array[0..13] of string =
+  cBackendRoutes: array[0..14] of string =
     ('api', 'player_api.php', 'get.php', 'xmltv.php', 'live', 'movie', 'series',
      'timeshift', 'streaming',
-     'plex', 'discover.json', 'lineup.json', 'lineup_status.json', 'lineup.post');
+     'plex', 'discover.json', 'lineup.json', 'lineup_status.json', 'lineup.post',
+     cMcpRoot);
 
   // bundled admin UI
   cWebUiDir = 'webui';
@@ -420,6 +435,8 @@ var
 begin
   if SameText(AFirstSeg, cApiRoot) then
     lSurface := cSurfaceAdmin
+  else if SameText(AFirstSeg, cMcpRoot) then
+    lSurface := cSurfaceMcp
   else
     lSurface := cSurfaceBox;
   Result := GAuthThrottle.ClientKey(lSurface, ARequest.RemoteIP, RequestForwardedFor(ARequest));
@@ -488,6 +505,9 @@ begin
   if SameText(AFirstSeg, cApiRoot) then
     Result := (AStatus <= cHttpStatusSuccessMax) and (AAdminPassword <> '') and
       IsSamePassword(ARequest.GetHeaderParamValue(cAdminPasswordHeader), AAdminPassword)
+  else if SameText(AFirstSeg, cMcpRoot) then
+    Result := (AStatus <= cHttpStatusSuccessMax) and (App <> nil) and
+      IsMcpAuthorized(ARequest.GetHeaderParamValue(cHeaderAuthorization), App.Config.McpToken)
   else if IsBoxPathLoginRoute(AFirstSeg) then
     // only a real login: /live/-/-/{id} (the login-free default list) proves nothing
     Result := (AStatus <= cHttpStatusRedirectMax) and AURL.HasPathTokens(cBoxPathLoginTokens) and
@@ -584,6 +604,7 @@ begin
   // against floods. Failed logins are limited separately (IPTV.Api.AuthThrottle).
   FEngine.Parameters.Values[cParamRateLimitRequests] := IntToStr(FConfig.RateLimitPerMinute);
   FEngine.Parameters.Values[cParamRateLimitWindow] := IntToStr(cRateLimitWindowSec);
+  FEngine.Parameters.Values[cParamMaxRequestSize] := IntToStr(cMaxImportBodyBytes);
   // behind a reverse proxy every client has the proxy's address: let the failed-login
   // lockout use X-Forwarded-For (only from the configured proxies). MARS's rate limiter
   // is NOT pointed at that header: it would believe it from ANY client, so a flooder
@@ -738,8 +759,39 @@ begin
             Exit(False);
           end;
         end;
+        // MCP (AI agents): closed (404) unless switched on with a token; the bearer token is
+        // checked before MARS parses the body. A browser page (Origin header) must come from
+        // a Host the admin rule accepts - against DNS rebinding / drive-by pages.
+        if SameText(lFirst, cMcpRoot) then
+        begin
+          if (App = nil) or not App.Config.McpEnabled or (App.Config.McpToken = '') then
+          begin
+            Refuse(AResponse, cHttpStatusNotFound, cMsgNotFound);
+            AHandled := True;
+            Exit(False);
+          end;
+          lSent := ARequest.GetHeaderParamValue(cHeaderOrigin);
+          // ("null" / no host: refused too - an empty Host would pass the rule)
+          if (lSent <> '') and ((OriginHostHeader(lSent) = '') or
+             not IsAdminHostAccepted(OriginHostHeader(lSent), FConfig)) then
+          begin
+            Refuse(AResponse, cHttpStatusForbidden, cMsgOriginNotAllowed);
+            AHandled := True;
+            Exit(False);
+          end;
+          lSent := ARequest.GetHeaderParamValue(cHeaderAuthorization);
+          if not IsMcpAuthorized(lSent, App.Config.McpToken) then
+          begin
+            if BearerToken(lSent) <> '' then
+              GAuthThrottle.RegisterFailure(ThrottleKey(lFirst, ARequest));
+            AResponse.SetHeader(cHeaderWwwAuthenticate, cBearerChallenge);
+            Refuse(AResponse, cHttpStatusUnauthorized, cMsgUnauthorized);
+            AHandled := True;
+            Exit(False);
+          end;
+        end;
         // a deeply nested JSON body would overflow the parser's stack: refused unparsed
-        if lIsApi and not IsSafeMethod(ARequest.Method) and
+        if (lIsApi or SameText(lFirst, cMcpRoot)) and not IsSafeMethod(ARequest.Method) and
            JsonNestingExceeds(ARequest.GetRawContent, cMaxJsonDepth) then
         begin
           Refuse(AResponse, cHttpBadRequest, Format(cMsgJsonTooDeep, [cMaxJsonDepth]));
@@ -789,9 +841,11 @@ begin
       begin
         if AResponse.StatusCode = cHttpStatusUnauthorized then
         begin
-          // on /api only a sent password is a guess (a bad / expired ?dt= is not)
-          if not SameText(lFirst, cApiRoot) or
-             (ARequest.GetHeaderParamValue(cAdminPasswordHeader) <> '') then
+          // on /api only a sent password is a guess (a bad / expired ?dt= is not); /mcp
+          // counted its guesses in BeforeHandleRequest, before MARS ran
+          if not SameText(lFirst, cMcpRoot) and
+             (not SameText(lFirst, cApiRoot) or
+              (ARequest.GetHeaderParamValue(cAdminPasswordHeader) <> '')) then
             GAuthThrottle.RegisterFailure(ThrottleKey(lFirst, ARequest));
         end
         else if IsSuccessfulLogin(lFirst, AURL, ARequest, AResponse.StatusCode, LiveAdminPassword(FConfig)) then

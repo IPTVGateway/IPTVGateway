@@ -6,6 +6,7 @@ import { MASKED_SECRET } from '../lib/constants'
 import { MAX_REQUEST_BODY_BYTES, describeError } from '../lib/errors'
 import { SECRET_KEEP, SecretField, secretValue, type SecretEdit } from './SecretField'
 import { useI18n, useT } from '../i18n'
+import { copyText } from '../lib/clipboard'
 
 // valid TCP port range for the relay (proxy) port
 const PORT_MIN = 1
@@ -252,6 +253,7 @@ function ServiceSettings() {
         extraEpgUrls: (cfg.extraEpgUrls ?? []).map((u) => u.trim()).filter(Boolean),
         mediaAllowedClients: (cfg.mediaAllowedClients ?? []).map((u) => u.trim()).filter(Boolean),
         updateCheck: cfg.updateCheck !== false,
+        mcpEnabled: !!cfg.mcpEnabled,
       }
       // a missing list and an empty list are the same setting
       const changed = changedFields(
@@ -262,6 +264,7 @@ function ServiceSettings() {
           mediaAllowedClients: orig.mediaAllowedClients ?? [],
           // missing = on (an older server)
           updateCheck: orig.updateCheck !== false,
+          mcpEnabled: !!orig.mcpEnabled,
         },
       )
       const next = await api.saveConfig(changed)
@@ -418,6 +421,17 @@ function ServiceSettings() {
             </span>
           </fieldset>
 
+          <McpSettings
+            cfg={cfg}
+            onEnabled={(on) => patch({ mcpEnabled: on })}
+            onHasToken={(has) => {
+              // the token buttons act at once: only the token state changes, unsaved edits stay
+              setCfg((c) => (c ? { ...c, hasMcpToken: has } : c))
+              setOrig((c) => (c ? { ...c, hasMcpToken: has } : c))
+            }}
+            onError={setError}
+          />
+
           <span className="hint">
             {t('Plex/Jellyfin tuners, the channel filter and dummy EPG live in the “Media Servers” tab.')}
           </span>
@@ -431,6 +445,102 @@ function ServiceSettings() {
         </form>
       )}
     </section>
+  )
+}
+
+/**
+ * MCP server (AI agents): the on/off switch is part of the settings form; the token
+ * buttons act at once. A new token is shown only right after it was made.
+ */
+function McpSettings({
+  cfg,
+  onEnabled,
+  onHasToken,
+  onError,
+}: {
+  cfg: AppConfig
+  onEnabled: (on: boolean) => void
+  onHasToken: (has: boolean) => void
+  onError: (msg: string | null) => void
+}) {
+  const t = useT()
+  const [token, setToken] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const base = (cfg.publicBaseUrl?.trim() || window.location.origin).replace(/\/+$/, '')
+  const endpoint = `${base}/mcp`
+  const command = token
+    ? `claude mcp add --transport http iptv-gateway ${endpoint} --header "Authorization: Bearer ${token}"`
+    : ''
+
+  async function newToken() {
+    setBusy(true)
+    onError(null)
+    try {
+      const r = await api.newMcpToken()
+      setToken(r.token)
+      setCopied(false)
+      onHasToken(true)
+    } catch (err) {
+      onError(describeError(err, t))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function removeToken() {
+    setBusy(true)
+    onError(null)
+    try {
+      const next = await api.saveConfig({ clearMcpToken: true })
+      setToken(null)
+      onHasToken(!!next.hasMcpToken)
+    } catch (err) {
+      onError(describeError(err, t))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <fieldset>
+      <legend>{t('MCP server (AI agents)')}</legend>
+      <label className="inline">
+        <input type="checkbox" checked={!!cfg.mcpEnabled} onChange={(e) => onEnabled(e.target.checked)} />
+        {t('Let AI agents read this gateway (MCP)')}
+      </label>
+      <span className="hint">
+        {t('An AI assistant such as Claude can then look at your sources, catalog, bouquets, TV guide and log over the Model Context Protocol. Read-only: it cannot change anything. It needs the endpoint and the token below.')}
+      </span>
+      <span className="hint">
+        {t('Endpoint')}: <code>{endpoint}</code>
+      </span>
+      <div className="form-actions">
+        <button type="button" onClick={newToken} disabled={busy}>
+          {cfg.hasMcpToken ? t('Replace token') : t('Create token')}
+        </button>
+        {cfg.hasMcpToken && (
+          <button type="button" onClick={removeToken} disabled={busy}>
+            {t('Remove token')}
+          </button>
+        )}
+        <span className="muted">{cfg.hasMcpToken ? t('A token is set.') : t('No token yet: /mcp stays closed.')}</span>
+      </div>
+      {token && (
+        <>
+          <span className="hint">{t('Your new token (shown only now; a new one makes the old one stop working):')}</span>
+          <code className="mcp-token">{token}</code>
+          <span className="hint">{t('Add it to Claude Code with:')}</span>
+          <code className="mcp-token">{command}</code>
+          <div className="form-actions">
+            <button type="button" onClick={() => setCopied(copyText(command))}>
+              {t('Copy command')}
+            </button>
+            {copied && <span className="muted">{t('Copied ✓')}</span>}
+          </div>
+        </>
+      )}
+    </fieldset>
   )
 }
 

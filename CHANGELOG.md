@@ -25,6 +25,8 @@ All notable changes to IPTV Gateway. Released versions are also on the
   update check's version handling, the Log tab's memory, the atomic `config.json` save
   and the worker thread now use the shared units. No visible change; `config.json` is
   now written as UTF-8 without a BOM (older files still load). GitHub issues #3 to #9.
+- **Windows Service log rotates**: `Logs\iptvgateway-svc.log` under ProgramData no longer grows
+  forever; at 5 MB it moves to `iptvgateway-svc.1.log` (3 old files kept). Lines now carry a level.
 
 ## [1.2.44] - 2026-11-28
 

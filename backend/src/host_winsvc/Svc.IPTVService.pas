@@ -20,7 +20,8 @@ unit Svc.IPTVService;
     - config.json          (settings; seeded from a config.json next to the exe
                             on first run if present, then persisted here)
     - Data\iptvplay.sqlite (the catalog/EPG DB, unless config sets databasePath)
-    - Logs\iptvgateway-svc.log (per-line runner log; best-effort)
+    - Logs\iptvgateway-svc.log (runner log via mvr.Core.TLogger; rotated at 5 MB,
+                            3 backups; best-effort)
   Lifecycle events and errors also go to the Windows Event Log. }
 
 interface
@@ -32,8 +33,9 @@ uses
   System.SysUtils,
   System.Classes,
   System.IOUtils,
-  System.SyncObjs,
   Vcl.SvcMgr,
+  // mvrCommon
+  mvr.Core.Log,
   // Own units
   IPTV.App.Config,
   IPTV.App.Runner;
@@ -48,8 +50,7 @@ type
     procedure ServiceShutdown(Sender: TService);
   private
     FRunner: TAppRunner;        // the worker thread that owns the app
-    FLogLock: TCriticalSection; // serialise file writes (worker thread logs here)
-    FLogPath: string;
+    FLog: TLogger;              // thread-safe (the worker thread logs here)
     /// Best-effort, thread-safe append of one line to the service log file.
     procedure SvcLog(const AMsg: string);
   public
@@ -70,6 +71,8 @@ const
   cFallbackAppDataRoot = 'C:\ProgramData\' + cAppDataFolderName; // when SHGetFolderPath fails
   cLogDirName = 'Logs';
   cLogFileName = 'iptvgateway-svc.log';
+  cLogMaxSizeBytes = 5 * 1024 * 1024; // then iptvgateway-svc.1.log ...
+  cLogBackupCount = 3;
   cSvcDataDirName = 'Data';       // the service's DB folder (the exe default is cDataDirName)
   // TAppConfig.Save writes <config>.tmp first, then swaps it in (see IPTV.App.Config)
   cConfigTempSuffix = '.tmp';
@@ -131,13 +134,10 @@ end;
 
 procedure TIPTVGatewayService.ServiceCreate(Sender: TObject);
 begin
-  FLogLock := TCriticalSection.Create;
-  FLogPath := IncludeTrailingPathDelimiter(LogDir) + cLogFileName;
-  try
-    TDirectory.CreateDirectory(LogDir); // no-op if it already exists
-  except
-    // best-effort: if we can't create the log dir, SvcLog just swallows writes
-  end;
+  // creates the folder with the first line; a failure to write is ignored
+  FLog := TLogger.Create(TPath.Combine(LogDir, cLogFileName));
+  FLog.MaxSizeBytes := cLogMaxSizeBytes;
+  FLog.BackupCount := cLogBackupCount;
 end;
 
 procedure TIPTVGatewayService.ServiceDestroy(Sender: TObject);
@@ -149,37 +149,14 @@ begin
     FRunner.StopAndWait;
     FreeAndNil(FRunner);
   end;
-  FreeAndNil(FLogLock);
+  FreeAndNil(FLog);
 end;
 
-// Best-effort append to the service log (ProgramData\IPTVGateway\Logs). Called from the worker
-// thread (runner log callback), so it must be thread-safe; a failure to write
-// must never take the service down.
+// One line in the service log (ProgramData\IPTVGateway\Logs). Called from the worker
+// thread (runner log callback); TLogger is thread-safe and never raises.
 procedure TIPTVGatewayService.SvcLog(const AMsg: string);
-var
-  lFile: TextFile;
-  lLine: string;
 begin
-  lLine := Format('%s  %s', [FormatDateTime('yyyy-mm-dd hh:nn:ss.zzz', Now), AMsg]);
-  FLogLock.Enter;
-  try
-    try
-      AssignFile(lFile, FLogPath);
-      if FileExists(FLogPath) then
-        Append(lFile)
-      else
-        Rewrite(lFile);
-      try
-        Writeln(lFile, lLine);
-      finally
-        CloseFile(lFile);
-      end;
-    except
-      // swallow: logging is best-effort (e.g. exe dir not writable)
-    end;
-  finally
-    FLogLock.Leave;
-  end;
+  FLog.Info(AMsg);
 end;
 
 procedure TIPTVGatewayService.ServiceStart(Sender: TService; var Started: Boolean);
@@ -224,7 +201,7 @@ begin
   except
     on E: Exception do
     begin
-      SvcLog(Format('START FAILED: %s: %s', [E.ClassName, E.Message]));
+      FLog.Error('START FAILED: %s: %s', [E.ClassName, E.Message]);
       LogMessage(Format('IPTV Gateway start failed: %s: %s',
         [E.ClassName, E.Message]), EVENTLOG_ERROR_TYPE);
       FreeAndNil(FRunner);

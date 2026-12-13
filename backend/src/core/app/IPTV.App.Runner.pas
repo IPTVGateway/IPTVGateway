@@ -61,6 +61,9 @@ type
 
 implementation
 
+const
+  cStackHeader = 'Stack:';
+
 constructor TAppRunner.Create(const AConfig: TAppConfig; const ALog: TLogProc;
   const AConfigPath: string);
 begin
@@ -112,6 +115,9 @@ begin
       // surface bind failures etc. instead of hanging silently on "Starting..."
       FStartError := Format('%s: %s', [E.ClassName, E.Message]);
       DoLog(Format('START FAILED: %s (is port %d already in use?)', [FStartError, FConfig.HttpPort]));
+      // only when the host installed a stack hook (the Windows Service: mvr.Win.StackTrace)
+      if E.StackTrace <> '' then
+        DoLog(cStackHeader + sLineBreak + E.StackTrace.TrimRight);
       ReleaseContext; // Shutdown does not run after a failed Startup
       raise;
     end;

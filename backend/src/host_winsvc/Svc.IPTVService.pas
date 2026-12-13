@@ -36,6 +36,7 @@ uses
   Vcl.SvcMgr,
   // mvrCommon
   mvr.Core.Log,
+  mvr.Win.StackTrace,
   // Own units
   IPTV.App.Config,
   IPTV.App.Runner;
@@ -134,6 +135,9 @@ end;
 
 procedure TIPTVGatewayService.ServiceCreate(Sender: TObject);
 begin
+  // exceptions carry their call stack (module+offset, look it up in the .map of
+  // the same build); the runner logs it with a failed start
+  TStackTrace.Install;
   // creates the folder with the first line; a failure to write is ignored
   FLog := TLogger.Create(TPath.Combine(LogDir, cLogFileName));
   FLog.MaxSizeBytes := cLogMaxSizeBytes;
@@ -201,7 +205,7 @@ begin
   except
     on E: Exception do
     begin
-      FLog.Error('START FAILED: %s: %s', [E.ClassName, E.Message]);
+      FLog.Error(TStackTrace.ExceptionText('START FAILED', E));
       LogMessage(Format('IPTV Gateway start failed: %s: %s',
         [E.ClassName, E.Message]), EVENTLOG_ERROR_TYPE);
       FreeAndNil(FRunner);
